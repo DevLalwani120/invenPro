@@ -152,12 +152,26 @@ export default function ConsumptionImport({ items, batches, events, batchTxnMap,
     ws.freezePanes = "B2";
     ws.autoFilter = { from: "A1", to: `AF${Math.max(2, activeItems.length + 1)}` };
 
+    // Every active item is pre-added
     activeItems.forEach((item) => ws.addRow([item.name, ...DAY_HEADERS.map(() => "")]));
 
     listWs.getCell("A1").value = "Items";
     activeItems.forEach((item, index) => { listWs.getCell(`A${index + 2}`).value = item.name; });
 
-    for (let row = 2; row <= Math.max(301, activeItems.length + 1); row++) {
+    const itemListRange = `Lists!$A$2:$A$${activeItems.length + 1}`;
+    const lastRow = Math.max(301, activeItems.length + 1);
+
+    for (let row = 2; row <= lastRow; row++) {
+      // Dropdown on the item column so any extra rows can be picked from Item Master.
+      ws.getCell(row, 1).dataValidation = {
+        type: "list",
+        allowBlank: true,
+        formulae: [itemListRange],
+        showErrorMessage: true,
+        errorTitle: "Invalid Item",
+        error: "Please select an item from the dropdown list.",
+      };
+
       for (let col = 2; col <= 32; col++) {
         ws.getCell(row, col).dataValidation = {
           type: "decimal",

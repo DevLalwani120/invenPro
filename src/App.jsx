@@ -22,6 +22,7 @@ import AlertBell    from "./components/AlertBell";
 import { useInventory }  from "./hooks/useInventory";
 import { useAuth }       from "./hooks/useAuth";
 import { useAdmin }      from "./hooks/useAdmin";
+import { useUserProfile } from "./hooks/useUserProfile";
 import { useEntries }    from "./hooks/useEntries";
 import { logout }        from "./firebase/auth";
 import { ADMIN_EMAIL }   from "./firebase/config";
@@ -48,7 +49,15 @@ export default function App() {
   const [highlightEntryId, setHighlightEntryId] = useState(null);
 
   const { user, loading: authLoading } = useAuth();
-  const isAdmin = user?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+  const { profile, profileLoading } = useUserProfile(user?.uid);
+
+  // Super Admin  = the email hard-coded in firebase/config.js (always has access,
+  //                cannot be locked out or demoted from the Admin Panel).
+  // Admin        = any user whose Firestore role is "admin" and who is active.
+  // Both can open the Admin Panel.
+  const isSuperAdmin = !!user?.email && user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+  const isRoleAdmin  = profile?.role === "admin" && profile?.active !== false;
+  const isAdmin      = isSuperAdmin || isRoleAdmin;
 
   // Admin data first — events are needed by useInventory for Add/Less calc
   const {
@@ -59,7 +68,7 @@ export default function App() {
     addEvent, updateEvent, deleteEvent,
     updateUser,
     addUser,
-  } = useAdmin();
+  } = useAdmin(user?.uid);
 
   // Live, real-time inventory data — no manual refresh needed anywhere
   const {
@@ -135,7 +144,7 @@ export default function App() {
               </span>
             </div>
             <p className="text-teal-300/60 text-xs mt-1.5 ml-0.5">
-              {isAdmin ? "Admin Dashboard" : "Inventory Management"}
+              {isSuperAdmin ? "Super Admin Dashboard" : isAdmin ? "Admin Dashboard" : "Inventory Management"}
             </p>
           </div>
           <button onClick={()=>setSideOpen(false)} className="lg:hidden text-white/50 hover:text-white">
@@ -181,7 +190,9 @@ export default function App() {
             <div className="flex items-center justify-between mb-1">
               <p className="text-white/40 text-xs font-medium uppercase tracking-wide">Logged in as</p>
               {isAdmin && (
-                <span className="text-[10px] font-bold bg-purple-500/30 text-purple-200 px-1.5 py-0.5 rounded-md">ADMIN</span>
+                <span className="text-[10px] font-bold bg-purple-500/30 text-purple-200 px-1.5 py-0.5 rounded-md">
+                  {isSuperAdmin ? "SUPER ADMIN" : "ADMIN"}
+                </span>
               )}
             </div>
             <p className="text-white/90 text-sm font-semibold truncate">{user.displayName || "User"}</p>
@@ -239,6 +250,7 @@ export default function App() {
 
           {!loading && page === "dashboard" && (
             <Dashboard items={items} batches={batches} stockMap={stockMap}
+              entries={entries} events={events} batchTxnMap={batchTxnMap}
               lowStockItems={lowStockItems} expiringBatches={expiringBatches} expiredBatches={expiredBatches}/>
           )}
 
@@ -323,9 +335,12 @@ export default function App() {
               addUnit={addUnit} updateUnit={updateUnit} deleteUnit={deleteUnit}
               addEvent={addEvent} updateEvent={updateEvent} deleteEvent={deleteEvent}
               updateUser={updateUser} updateItem={updateItem} addUser={addUser}
+              currentUid={user.uid}
+              isSuperAdmin={isSuperAdmin}
+              superAdminEmail={ADMIN_EMAIL}
             />
           )}
-          {!loading && page === "admin" && !isAdmin && (
+          {!loading && !profileLoading && page === "admin" && !isAdmin && (
             <div className="flex flex-col items-center justify-center h-full text-slate-400 gap-3">
               <ShieldCheck size={48} className="opacity-20"/>
               <p className="font-semibold text-slate-500">Access Denied</p>

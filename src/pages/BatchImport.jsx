@@ -3,8 +3,10 @@ import ExcelJS from "exceljs";
 import { Download, Upload, FileSpreadsheet, CheckCircle, XCircle, AlertTriangle, Loader2 } from "lucide-react";
 import { Toast, useToast, PrimaryBtn, Empty } from "../components/ui";
 
+// Current template has a UOM column (auto-filled from Item Master when an item
+// is picked). Older templates without UOM are still accepted on upload.
 const HEADERS = [
-  "Item Name", "Batch Number", "Expiry Date", "Opening Qty", "Purchase Price", "MRP", "Supplier",
+  "Item Name", "UOM", "Batch Number", "Expiry Date", "Opening Qty", "Purchase Price", "MRP", "Supplier",
 ];
 
 // Convert an Excel serial date number to a JS Date (fallback for cells ExcelJS
@@ -65,6 +67,12 @@ export default function BatchImport({ items, batches, ledger, addBatch }) {
     listWs.getCell("B1").value = "Suppliers";
     supplierNames.forEach((name, i) => { listWs.getCell(`B${i + 2}`).value = name; });
 
+    // UOM per item (same order as the Items list in column A)
+    listWs.getCell("C1").value = "UOM";
+    items.forEach((it, i) => { listWs.getCell(`C${i + 2}`).value = it.unit || ""; });
+    const itemRange = `Lists!$A$2:$A$${activeItemNames.length + 1}`;
+    const uomRange  = `Lists!$C$2:$C$${activeItemNames.length + 1}`;
+
     wb.definedNames.add(`Lists!$A$2:$A$${activeItemNames.length + 1}`, "ItemList");
     if (supplierNames.length > 0) {
       wb.definedNames.add(`Lists!$B$2:$B$${supplierNames.length + 1}`, "SupplierList");
@@ -75,12 +83,13 @@ export default function BatchImport({ items, batches, ledger, addBatch }) {
     ws.getRow(1).font = { bold: true };
     ws.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE2F1EE" } };
     HEADERS.forEach((h, i) => { ws.getColumn(i + 1).width = Math.max(h.length + 4, 18); });
-    ws.getColumn(3).numFmt = "dd-mmm-yyyy"; // Expiry Date column
+    ws.getColumn(2).width = 12;                 // UOM column
+    ws.getColumn(4).numFmt = "dd-mmm-yyyy";     // Expiry Date column
 
     // Sample row for guidance
     const sampleDate = new Date();
     sampleDate.setMonth(sampleDate.getMonth() + 6);
-    ws.addRow([activeItemNames[0], "B2024-001", sampleDate, 100, 45.5, 60, supplierNames[0] || ""]);
+    ws.addRow([activeItemNames[0], "", "B2024-001", sampleDate, 100, 45.5, 60, supplierNames[0] || ""]);
 
     // Apply dropdown + type validations to rows 2-300
     for (let r = 2; r <= 300; r++) {
@@ -89,29 +98,36 @@ export default function BatchImport({ items, batches, ledger, addBatch }) {
         showErrorMessage: true, errorTitle: "Invalid Item",
         error: "Please select an item from the dropdown list.",
       };
-      ws.getCell(`C${r}`).dataValidation = {
+      // UOM fills automatically once an Item is selected
+      ws.getCell(`B${r}`).value = {
+        formula: `IFERROR(INDEX(${uomRange},MATCH(A${r},${itemRange},0)),"")`,
+        ...(r === 2 ? { result: items.find(it => it.name === activeItemNames[0])?.unit || "" } : {}),
+      };
+      ws.getCell(`B${r}`).alignment = { horizontal: "center" };
+      ws.getCell(`B${r}`).font = { color: { argb: "FF64748B" } };
+      ws.getCell(`D${r}`).dataValidation = {
         type: "date", allowBlank: true,
         operator: "greaterThan", formulae: [new Date(2000, 0, 1)],
         showErrorMessage: true, errorTitle: "Invalid Date",
         error: "Please enter a valid expiry date.",
       };
-      ws.getCell(`D${r}`).dataValidation = {
+      ws.getCell(`E${r}`).dataValidation = {
         type: "decimal", allowBlank: true, operator: "greaterThanOrEqual", formulae: [0],
         showErrorMessage: true, errorTitle: "Invalid Quantity",
         error: "Opening Qty must be a number ≥ 0.",
       };
-      ws.getCell(`E${r}`).dataValidation = {
+      ws.getCell(`F${r}`).dataValidation = {
         type: "decimal", allowBlank: true, operator: "greaterThanOrEqual", formulae: [0],
         showErrorMessage: true, errorTitle: "Invalid Price",
         error: "Purchase Price must be a number ≥ 0.",
       };
-      ws.getCell(`F${r}`).dataValidation = {
+      ws.getCell(`G${r}`).dataValidation = {
         type: "decimal", allowBlank: true, operator: "greaterThanOrEqual", formulae: [0],
         showErrorMessage: true, errorTitle: "Invalid MRP",
         error: "MRP must be a number ≥ 0.",
       };
       if (supplierNames.length > 0) {
-        ws.getCell(`G${r}`).dataValidation = {
+        ws.getCell(`H${r}`).dataValidation = {
           type: "list", allowBlank: true, formulae: ["SupplierList"],
           showErrorMessage: true, errorTitle: "Invalid Supplier",
           error: "Please select a supplier from the dropdown list.",
@@ -146,16 +162,26 @@ export default function BatchImport({ items, batches, ledger, addBatch }) {
       await wb.xlsx.load(buffer);
       const ws = wb.worksheets[0];
 
+      // New template has a UOM column in B (everything after shifts by one).
+      // Older templates without UOM are still accepted. UOM itself is
+      // informational only - the item is matched by name.
+      const secondHeader = String(
+        (ws.getCell(1, 2).value && ws.getCell(1, 2).value.result != null
+          ? ws.getCell(1, 2).value.result
+          : ws.getCell(1, 2).value) ?? ""
+      ).trim().toLowerCase();
+      const o = secondHeader === "uom" ? 1 : 0;
+
       const dataRows = [];
       ws.eachRow((row, rowNumber) => {
         if (rowNumber === 1) return; // skip header
         const itemName   = row.getCell(1).value != null ? String(row.getCell(1).value).trim() : "";
-        const batchNo     = row.getCell(2).value != null ? String(row.getCell(2).value).trim() : "";
-        const expiryDate  = parseDateCell(row.getCell(3).value);
-        const quantityRaw = row.getCell(4).value;
-        const purchaseRaw = row.getCell(5).value;
-        const mrpRaw      = row.getCell(6).value;
-        const supplierName = row.getCell(7).value != null ? String(row.getCell(7).value).trim() : "";
+        const batchNo     = row.getCell(2 + o).value != null ? String(row.getCell(2 + o).value).trim() : "";
+        const expiryDate  = parseDateCell(row.getCell(3 + o).value);
+        const quantityRaw = row.getCell(4 + o).value;
+        const purchaseRaw = row.getCell(5 + o).value;
+        const mrpRaw      = row.getCell(6 + o).value;
+        const supplierName = row.getCell(7 + o).value != null ? String(row.getCell(7 + o).value).trim() : "";
 
         const rowIsEmpty = !itemName && !batchNo && !expiryDate && quantityRaw == null && purchaseRaw == null && mrpRaw == null && !supplierName;
         if (!rowIsEmpty) {

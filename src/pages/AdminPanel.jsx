@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plus, Trash2, ShieldCheck, Users, Tag, Ruler, Clock, CheckCircle, XCircle, RefreshCw, Zap, ArrowUpCircle, ArrowDownCircle, BellOff, Search, UserPlus, Eye, EyeOff } from "lucide-react";
+import { Plus, Trash2, ShieldCheck, Users, Tag, Ruler, Clock, CheckCircle, XCircle, RefreshCw, Zap, ArrowUpCircle, ArrowDownCircle, BellOff, Search, UserPlus, Eye, EyeOff, Pencil } from "lucide-react";
 import { format } from "date-fns";
 import { Toast, useToast, Field, inputCls, Modal, SaveBtn } from "../components/ui";
 
@@ -332,12 +332,20 @@ function AlertExceptionsTab({ items, stockMap, onToggleItem }) {
 // ── Users tab ─────────────────────────────────────────────────
 const EMPTY_USER_FORM = { name: "", email: "", password: "", role: "user" };
 
-function UsersTab({ users, onToggle, onAddUser }) {
+function UsersTab({ users, onToggle, onAddUser, currentUid, isSuperAdmin, superAdminEmail }) {
   const [toast, showToast]   = useToast();
   const [busyId, setBusyId]  = useState(null);
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm]       = useState(EMPTY_USER_FORM);
   const [creating, setCreating] = useState(false);
+
+  // Edit user
+  const [editUser, setEditUser] = useState(null);
+  const [editForm, setEditForm] = useState({ name: "", role: "user", active: true });
+  const [saving, setSaving]     = useState(false);
+
+  const isSuperAdminUser = (u) =>
+    !!u?.email && !!superAdminEmail && u.email.toLowerCase() === superAdminEmail.toLowerCase();
 
   const handleToggle = async (uid, active) => {
     setBusyId(uid);
@@ -352,6 +360,15 @@ function UsersTab({ users, onToggle, onAddUser }) {
   };
 
   const openAdd = () => { setForm(EMPTY_USER_FORM); setShowAdd(true); };
+
+  const openEdit = (user) => {
+    setEditUser(user);
+    setEditForm({
+      name:   user.name || "",
+      role:   user.role === "admin" ? "admin" : "user",
+      active: user.active !== false,
+    });
+  };
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -373,10 +390,45 @@ function UsersTab({ users, onToggle, onAddUser }) {
     }
   };
 
+  const handleSaveEdit = async (e) => {
+    e.preventDefault();
+    if (!editUser) return;
+    if (!editForm.name.trim()) {
+      showToast("Name cannot be empty", "error"); return;
+    }
+
+    const targetIsSuper = isSuperAdminUser(editUser);
+    const targetIsSelf  = editUser.id === currentUid;
+
+    // Super admin and yourself can only have the name changed — role / status
+    // are locked so nobody can lock themselves (or the super admin) out.
+    const payload = { name: editForm.name.trim() };
+    if (!targetIsSuper && !targetIsSelf) {
+      payload.role   = editForm.role;
+      payload.active = editForm.active;
+    }
+
+    setSaving(true);
+    try {
+      await onToggle(editUser.id, payload);
+      showToast(`"${payload.name}" updated!`);
+      setEditUser(null);
+    } catch (err) {
+      showToast(err.message || "Error updating user", "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const editTargetIsSuper = isSuperAdminUser(editUser);
+  const editTargetIsSelf  = editUser?.id === currentUid;
+  const editLocked        = editTargetIsSuper || editTargetIsSelf;
+
   return (
     <div className="space-y-4">
       <Toast toast={toast}/>
 
+      {/* Add user modal */}
       <Modal open={showAdd} onClose={() => setShowAdd(false)} title="Add New User">
         <form onSubmit={handleCreate} className="space-y-4">
           <Field label="Name *">
@@ -407,6 +459,55 @@ function UsersTab({ users, onToggle, onAddUser }) {
         </form>
       </Modal>
 
+      {/* Edit user modal */}
+      <Modal open={!!editUser} onClose={() => setEditUser(null)} title="Edit User">
+        <form onSubmit={handleSaveEdit} className="space-y-4">
+          <Field label="Name *">
+            <input value={editForm.name} onChange={e => setEditForm(f => ({ ...f, name: e.target.value }))}
+              placeholder="Full name" className={inputCls} required/>
+          </Field>
+          <Field label="Email">
+            <input value={editUser?.email || ""} disabled
+              className={`${inputCls} bg-slate-50 text-slate-400 cursor-not-allowed`}/>
+          </Field>
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="Role">
+              <select value={editForm.role} disabled={editLocked}
+                onChange={e => setEditForm(f => ({ ...f, role: e.target.value }))}
+                className={`${inputCls} ${editLocked ? "bg-slate-50 text-slate-400 cursor-not-allowed" : ""}`}>
+                <option value="user">User</option>
+                <option value="admin">Admin</option>
+              </select>
+            </Field>
+            <Field label="Status">
+              <select value={editForm.active ? "active" : "inactive"} disabled={editLocked}
+                onChange={e => setEditForm(f => ({ ...f, active: e.target.value === "active" }))}
+                className={`${inputCls} ${editLocked ? "bg-slate-50 text-slate-400 cursor-not-allowed" : ""}`}>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
+            </Field>
+          </div>
+          {editTargetIsSuper && (
+            <p className="text-xs text-purple-700 bg-purple-50 border border-purple-100 rounded-xl px-3 py-2">
+              This is the Super Admin account. Its role and status are fixed — only the name can be changed.
+            </p>
+          )}
+          {!editTargetIsSuper && editTargetIsSelf && (
+            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-xl px-3 py-2">
+              You can't change your own role or status. Only your name can be edited here.
+            </p>
+          )}
+          <div className="flex gap-3 pt-1">
+            <button type="button" onClick={() => setEditUser(null)}
+              className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-600 text-sm font-medium hover:bg-slate-50 transition-colors">
+              Cancel
+            </button>
+            <SaveBtn disabled={saving}>{saving ? "Saving…" : "Save Changes"}</SaveBtn>
+          </div>
+        </form>
+      </Modal>
+
       <div className="flex justify-end">
         <button onClick={openAdd}
           className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-white text-sm font-semibold shadow-lg hover:shadow-xl transition-all hover:-translate-y-0.5"
@@ -421,6 +522,7 @@ function UsersTab({ users, onToggle, onAddUser }) {
             No users found. Make sure users are saved to Firestore on signup.
           </div>
         ) : (
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-100 text-slate-500 font-semibold text-xs uppercase tracking-wide">
@@ -430,16 +532,31 @@ function UsersTab({ users, onToggle, onAddUser }) {
               </tr>
             </thead>
             <tbody>
-              {users.map((user, idx) => (
+              {users.map((user, idx) => {
+                const targetIsSuper = isSuperAdminUser(user);
+                const targetIsSelf  = user.id === currentUid;
+                // Only the Super Admin may edit the Super Admin's own record.
+                const canEdit   = !targetIsSuper || isSuperAdmin;
+                const canToggle = !targetIsSuper && !targetIsSelf;
+                return (
                 <tr key={user.id} className="border-b border-slate-50 hover:bg-slate-50/60 transition-colors">
                   <td className="px-5 py-4 text-slate-400 text-xs">{idx+1}</td>
-                  <td className="px-5 py-4 font-semibold text-slate-800">{user.name || "—"}</td>
+                  <td className="px-5 py-4 font-semibold text-slate-800">
+                    {user.name || "—"}
+                    {targetIsSelf && <span className="ml-2 text-[10px] font-bold text-slate-400">(you)</span>}
+                  </td>
                   <td className="px-5 py-4 text-slate-500">{user.email}</td>
                   <td className="px-5 py-4">
-                    <span className={`px-2.5 py-1 rounded-lg text-xs font-semibold
-                      ${user.role === "admin" ? "bg-purple-50 text-purple-700" : "bg-blue-50 text-blue-700"}`}>
-                      {user.role || "user"}
-                    </span>
+                    {targetIsSuper ? (
+                      <span className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-purple-100 text-purple-800">
+                        super admin
+                      </span>
+                    ) : (
+                      <span className={`px-2.5 py-1 rounded-lg text-xs font-semibold
+                        ${user.role === "admin" ? "bg-purple-50 text-purple-700" : "bg-blue-50 text-blue-700"}`}>
+                        {user.role || "user"}
+                      </span>
+                    )}
                   </td>
                   <td className="px-5 py-4">
                     {user.active !== false
@@ -448,19 +565,31 @@ function UsersTab({ users, onToggle, onAddUser }) {
                     }
                   </td>
                   <td className="px-5 py-4">
-                    <button onClick={() => handleToggle(user.id, user.active !== false)} disabled={busyId === user.id}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50
-                        ${user.active !== false
-                          ? "bg-red-50 text-red-500 hover:bg-red-100"
-                          : "bg-emerald-50 text-emerald-600 hover:bg-emerald-100"
-                        }`}>
-                      {user.active !== false ? "Deactivate" : "Activate"}
-                    </button>
+                    <div className="flex gap-2">
+                      {canEdit && (
+                        <button onClick={() => openEdit(user)}
+                          className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 text-teal-700 hover:bg-teal-100 transition-colors">
+                          <Pencil size={12}/> Edit
+                        </button>
+                      )}
+                      {canToggle && (
+                        <button onClick={() => handleToggle(user.id, user.active !== false)} disabled={busyId === user.id}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50
+                            ${user.active !== false
+                              ? "bg-red-50 text-red-500 hover:bg-red-100"
+                              : "bg-emerald-50 text-emerald-600 hover:bg-emerald-100"
+                            }`}>
+                          {user.active !== false ? "Deactivate" : "Activate"}
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </div>
@@ -516,6 +645,7 @@ export default function AdminPanel({
   addUnit, updateUnit, deleteUnit,
   addEvent, updateEvent, deleteEvent,
   updateUser, updateItem, addUser, refetch,
+  currentUid, isSuperAdmin, superAdminEmail,
 }) {
   const [tab, setTab] = useState("categories");
 
@@ -584,7 +714,8 @@ export default function AdminPanel({
             <AlertExceptionsTab items={items} stockMap={stockMap} onToggleItem={updateItem}/>
           )}
           {tab === "users" && (
-            <UsersTab users={users} onToggle={updateUser} onAddUser={addUser}/>
+            <UsersTab users={users} onToggle={updateUser} onAddUser={addUser}
+              currentUid={currentUid} isSuperAdmin={isSuperAdmin} superAdminEmail={superAdminEmail}/>
           )}
           {tab === "logs" && (
             <LogsTab loginLogs={loginLogs}/>

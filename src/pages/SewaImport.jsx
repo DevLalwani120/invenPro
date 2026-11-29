@@ -13,7 +13,10 @@ import {
 } from "lucide-react";
 import { Toast, useToast, Empty } from "../components/ui";
 
-const HEADERS = ["Date", "Item", "Name", "Qty", "Rate", "Amount"];
+// Current template has a UOM column (auto-filled from Item Master when an item
+// is picked). Older templates without UOM are still accepted on upload.
+const HEADERS = ["Date", "Item", "UOM", "Name", "Qty", "Rate", "Amount"];
+const LEGACY_HEADERS = ["Date", "Item", "Name", "Qty", "Rate", "Amount"];
 
 const normalizeName = (value) =>
   String(value || "")
@@ -182,6 +185,11 @@ export default function SewaImport({
   }, [matchedRows]);
 
   const downloadTemplate = async () => {
+    if (activeItems.length === 0) {
+      showToast("Add items in Item Master first", "error");
+      return;
+    }
+
     const wb = new ExcelJS.Workbook();
     wb.creator = "InvenPro";
 
@@ -189,6 +197,27 @@ export default function SewaImport({
     const listWs = wb.addWorksheet("Lists");
 
     listWs.state = "veryHidden";
+
+    const sortedItems = [...activeItems].sort((a, b) =>
+      String(a.name || "").localeCompare(String(b.name || ""), undefined, {
+        sensitivity: "base",
+      })
+    );
+
+    const lastRow = 301;
+    const lastListRow = sortedItems.length + 1;
+
+    // Hidden lookup: A = Item, B = UOM (primary unit from Item Master)
+    listWs.getCell("A1").value = "Items";
+    listWs.getCell("B1").value = "UOM";
+
+    sortedItems.forEach((item, index) => {
+      listWs.getCell(`A${index + 2}`).value = item.name;
+      listWs.getCell(`B${index + 2}`).value = item.unit || "";
+    });
+
+    const itemListRange = `Lists!$A$2:$A$${lastListRow}`;
+    const lookupRange = `Lists!$A$2:$B$${lastListRow}`;
 
     ws.addRow(HEADERS);
 
@@ -208,20 +237,39 @@ export default function SewaImport({
       vertical: "middle",
     };
 
+    // Date, Item, UOM, Name, Qty, Rate, Amount
     ws.getColumn(1).width = 14;
     ws.getColumn(2).width = 28;
-    ws.getColumn(3).width = 28;
-    ws.getColumn(4).width = 12;
-    ws.getColumn(5).width = 14;
-    ws.getColumn(6).width = 16;
+    ws.getColumn(3).width = 12;
+    ws.getColumn(4).width = 28;
+    ws.getColumn(5).width = 12;
+    ws.getColumn(6).width = 14;
+    ws.getColumn(7).width = 16;
 
     ws.freezePanes = "A2";
-    ws.autoFilter = "A1:F101";
+    ws.autoFilter = `A1:G${lastRow}`;
 
-    for (let row = 2; row <= 101; row++) {
+    for (let row = 2; row <= lastRow; row++) {
       ws.getCell(row, 1).numFmt = "dd/mm/yyyy";
 
-      ws.getCell(row, 4).dataValidation = {
+      // Item dropdown (from Item Master)
+      ws.getCell(row, 2).dataValidation = {
+        type: "list",
+        allowBlank: true,
+        formulae: [itemListRange],
+        showErrorMessage: true,
+        errorTitle: "Invalid Item",
+        error: "Please select an item from the dropdown list.",
+      };
+
+      // UOM fills automatically once an Item is selected
+      ws.getCell(row, 3).value = {
+        formula: `IFERROR(VLOOKUP(B${row},${lookupRange},2,FALSE),"")`,
+      };
+      ws.getCell(row, 3).alignment = { horizontal: "center" };
+      ws.getCell(row, 3).font = { color: { argb: "FF64748B" } };
+
+      ws.getCell(row, 5).dataValidation = {
         type: "decimal",
         allowBlank: true,
         operator: "greaterThanOrEqual",
@@ -231,7 +279,7 @@ export default function SewaImport({
         error: "Qty must be a number greater than or equal to 0.",
       };
 
-      ws.getCell(row, 5).dataValidation = {
+      ws.getCell(row, 6).dataValidation = {
         type: "decimal",
         allowBlank: true,
         operator: "greaterThanOrEqual",
@@ -241,7 +289,7 @@ export default function SewaImport({
         error: "Rate must be a number greater than or equal to 0.",
       };
 
-      ws.getCell(row, 6).dataValidation = {
+      ws.getCell(row, 7).dataValidation = {
         type: "decimal",
         allowBlank: true,
         operator: "greaterThanOrEqual",
@@ -251,12 +299,6 @@ export default function SewaImport({
         error: "Amount must be a number greater than or equal to 0.",
       };
     }
-
-    listWs.getCell("A1").value = "Items";
-
-    activeItems.forEach((item, index) => {
-      listWs.getCell(`A${index + 2}`).value = item.name;
-    });
 
     const buffer = await wb.xlsx.writeBuffer();
 
@@ -297,21 +339,29 @@ export default function SewaImport({
         throw new Error("No worksheet found");
       }
 
-      const actualHeaders = HEADERS.map((_, index) =>
-        normalizeName(getCellText(ws.getCell(1, index + 1).value))
-      );
+      const readHeaders = (list) =>
+        list.map((_, index) =>
+          normalizeName(getCellText(ws.getCell(1, index + 1).value))
+        );
 
-      const expectedHeaders = HEADERS.map(normalizeName);
+      const matchesLayout = (list) => {
+        const actual = readHeaders(list);
+        return list.map(normalizeName).every((h, i) => actual[i] === h);
+      };
 
-      const validHeaders = expectedHeaders.every(
-        (header, index) => actualHeaders[index] === header
-      );
+      // New template (with UOM) or older template (without UOM)
+      const hasUom = matchesLayout(HEADERS);
+      const isLegacy = !hasUom && matchesLayout(LEGACY_HEADERS);
 
-      if (!validHeaders) {
+      if (!hasUom && !isLegacy) {
         throw new Error(
           `Invalid template. Required columns are: ${HEADERS.join(", ")}.`
         );
       }
+
+      // UOM is informational only (item is matched by name); it shifts the
+      // remaining columns by one in the new template.
+      const o = hasUom ? 1 : 0;
 
       const rows = [];
 
@@ -320,19 +370,23 @@ export default function SewaImport({
 
         const date = parseExcelDate(row.getCell(1).value);
         const sourceItem = getCellText(row.getCell(2).value);
-        const name = getCellText(row.getCell(3).value);
+        const name = getCellText(row.getCell(3 + o).value);
 
-        const qty = toNumber(row.getCell(4).value);
-        const rate = toNumber(row.getCell(5).value);
-        const enteredAmount = toNumber(row.getCell(6).value);
+        const qty = toNumber(row.getCell(4 + o).value);
+        const rate = toNumber(row.getCell(5 + o).value);
+        const enteredAmount = toNumber(row.getCell(6 + o).value);
+
+        const qtyBlank = getCellText(row.getCell(4 + o).value) === "";
+        const rateBlank = getCellText(row.getCell(5 + o).value) === "";
+        const amountBlank = getCellText(row.getCell(6 + o).value) === "";
 
         const completelyEmpty =
           !date &&
           !sourceItem &&
           !name &&
-          row.getCell(4).value == null &&
-          row.getCell(5).value == null &&
-          row.getCell(6).value == null;
+          qtyBlank &&
+          rateBlank &&
+          amountBlank;
 
         if (completelyEmpty) return;
 
@@ -344,8 +398,10 @@ export default function SewaImport({
             ? qty * rate
             : NaN;
 
+        // Blank Amount -> Qty × Rate. (toNumber turns a blank cell into 0, so
+        // check for blank explicitly instead of relying on isFinite.)
         const amount =
-          Number.isFinite(enteredAmount)
+          !amountBlank && Number.isFinite(enteredAmount)
             ? enteredAmount
             : calculatedAmount;
 
@@ -589,7 +645,7 @@ export default function SewaImport({
           Excel Format
         </p>
 
-        <div className="mt-3 grid grid-cols-2 md:grid-cols-6 gap-2">
+        <div className="mt-3 grid grid-cols-2 md:grid-cols-7 gap-2">
           {HEADERS.map((header) => (
             <div
               key={header}
@@ -601,8 +657,9 @@ export default function SewaImport({
         </div>
 
         <p className="text-xs text-slate-400 mt-3">
-          If Amount is blank, it is automatically calculated as Qty × Rate.
-          Item names are matched against Item Master.
+          Pick the Item from the dropdown (UOM fills automatically), then enter
+          Date, Name, Qty and Rate. If Amount is blank, it is automatically
+          calculated as Qty × Rate. Item names are matched against Item Master.
         </p>
       </div>
 

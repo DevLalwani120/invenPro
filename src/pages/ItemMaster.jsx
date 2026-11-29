@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { Plus, Pencil, Trash2, Package } from "lucide-react";
+import ExcelJS from "exceljs";
+import { format } from "date-fns";
+import { Plus, Pencil, Trash2, Package, Download, Loader2 } from "lucide-react";
 import { Toast, useToast, ConfirmModal, Modal, Field, inputCls, PrimaryBtn, SaveBtn, Empty, StatusBadge } from "../components/ui";
 
 const EMPTY = {
@@ -14,6 +16,7 @@ export default function ItemMaster({ items, stockMap, addItem, updateItem, delet
   const [modal,  setModal]  = useState(false);
   const [delId,  setDelId]  = useState(null);
   const [search, setSearch] = useState("");
+  const [exporting, setExporting] = useState(false);
   const [toast,  showToast] = useToast();
 
   const activeCategories = categories.filter(c => c.active !== false);
@@ -52,6 +55,15 @@ export default function ItemMaster({ items, stockMap, addItem, updateItem, delet
     if (!form.name.trim()) return;
 
     const payload = { ...form };
+
+    // Min stock level can be a decimal (e.g. 0.5, 1.3). Blank stays blank.
+    const minRaw = String(payload.minStockLevel ?? "").trim();
+    if (minRaw !== "" && !Number.isFinite(Number(minRaw))) {
+      showToast("Min Stock Level must be a valid number", "error");
+      return;
+    }
+    payload.minStockLevel = minRaw === "" ? "" : Number(minRaw);
+
     if (!payload.hasSecondaryUnit) {
       payload.secondaryUnit  = "";
       payload.primaryQty     = "";
@@ -76,6 +88,108 @@ export default function ItemMaster({ items, stockMap, addItem, updateItem, delet
     i.name?.toLowerCase().includes(search.toLowerCase()) ||
     i.category?.toLowerCase().includes(search.toLowerCase())
   );
+
+  // ── Export the (currently filtered) item list to Excel ─────────
+  const handleExport = async () => {
+    if (filtered.length === 0) { showToast("No items to export", "error"); return; }
+    setExporting(true);
+    try {
+      const wb = new ExcelJS.Workbook();
+      wb.creator = "InvenPro";
+      const ws = wb.addWorksheet("Item Master");
+
+      const columns = [
+        { header: "#",                       key: "no",        width: 6  },
+        { header: "Item Name",               key: "name",      width: 32 },
+        { header: "Category",                key: "category",  width: 20 },
+        { header: "Primary Unit",            key: "unit",      width: 14 },
+        { header: "Has Secondary Unit",      key: "hasSec",    width: 18 },
+        { header: "Secondary Unit",          key: "secUnit",   width: 16 },
+        { header: "Conversion",              key: "conv",      width: 24 },
+        { header: "Current Stock",           key: "stock",     width: 14 },
+        { header: "Stock (Secondary Unit)",  key: "secStock",  width: 22 },
+        { header: "Min Stock Level",         key: "min",       width: 16 },
+        { header: "Status",                  key: "status",    width: 12 },
+        { header: "Alerts Excluded",         key: "exempt",    width: 16 },
+        { header: "Description",             key: "desc",      width: 36 },
+      ];
+      ws.columns = columns;
+
+      const round = (n) => Number(Number(n).toFixed(6));
+
+      filtered.forEach((item, idx) => {
+        const stock = Number(stockMap[item.id] ?? 0);
+        const hasMin = item.minStockLevel != null && item.minStockLevel !== "";
+        const isLow = item.minStockLevel != null && stock <= Number(item.minStockLevel);
+        const hasSec = !!item.hasSecondaryUnit && Number(item.conversionRate) > 0;
+
+        ws.addRow({
+          no: idx + 1,
+          name: item.name || "",
+          category: item.category || "",
+          unit: item.unit || "",
+          hasSec: item.hasSecondaryUnit ? "Yes" : "No",
+          secUnit: item.hasSecondaryUnit ? (item.secondaryUnit || "") : "",
+          conv: hasSec
+            ? `${item.primaryQty ?? 1} ${item.unit} = ${item.secondaryQty} ${item.secondaryUnit}`
+            : "",
+          stock: round(stock),
+          secStock: hasSec ? round(stock * Number(item.conversionRate)) : "",
+          min: hasMin ? Number(item.minStockLevel) : "",
+          status: isLow ? "Low" : "OK",
+          exempt: item.alertExempt ? "Yes" : "No",
+          desc: item.description || "",
+        });
+      });
+
+      // Header styling
+      const header = ws.getRow(1);
+      header.font = { bold: true, color: { argb: "FF0F172A" } };
+      header.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE2F1EE" } };
+      header.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+      header.height = 24;
+
+      // Number formats so decimals (0.5, 1.3 ...) show properly
+      ["stock", "secStock", "min"].forEach((key) => {
+        ws.getColumn(key).numFmt = "0.######";
+        ws.getColumn(key).alignment = { horizontal: "right" };
+      });
+
+      // Highlight low-stock status
+      ws.eachRow((row, rowNumber) => {
+        if (rowNumber === 1) return;
+        const statusCell = row.getCell("status");
+        if (statusCell.value === "Low") {
+          statusCell.font = { bold: true, color: { argb: "FFDC2626" } };
+        } else {
+          statusCell.font = { color: { argb: "FF059669" } };
+        }
+      });
+
+      ws.views = [{ state: "frozen", ySplit: 1 }];
+      ws.autoFilter = { from: "A1", to: { row: 1, column: columns.length } };
+
+      const buffer = await wb.xlsx.writeBuffer();
+      const blob = new Blob([buffer], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `InvenPro_Item_Master_${format(new Date(), "yyyy-MM-dd")}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      showToast(`Exported ${filtered.length} item${filtered.length !== 1 ? "s" : ""} to Excel`);
+    } catch (err) {
+      console.error(err);
+      showToast("Could not export to Excel", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const formatStock = (item, stock) => {
     if (item.hasSecondaryUnit && item.conversionRate > 0) {
@@ -109,7 +223,14 @@ export default function ItemMaster({ items, stockMap, addItem, updateItem, delet
           <h1 className="text-2xl font-bold text-slate-800" style={{fontFamily:"'Syne',sans-serif"}}>Item Master</h1>
           <p className="text-slate-500 text-sm mt-0.5">{items.length} items in catalog</p>
         </div>
-        <PrimaryBtn onClick={openAdd}><Plus size={15}/>Add Item</PrimaryBtn>
+        <div className="flex items-center gap-3">
+          <button onClick={handleExport} disabled={exporting || filtered.length === 0}
+            className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-teal-200 bg-teal-50 text-teal-700 text-sm font-semibold hover:bg-teal-100 transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed">
+            {exporting ? <Loader2 size={15} className="animate-spin"/> : <Download size={15}/>}
+            {exporting ? "Exporting…" : "Export to Excel"}
+          </button>
+          <PrimaryBtn onClick={openAdd}><Plus size={15}/>Add Item</PrimaryBtn>
+        </div>
       </div>
 
       <input value={search} onChange={e=>setSearch(e.target.value)}
@@ -237,9 +358,13 @@ export default function ItemMaster({ items, stockMap, addItem, updateItem, delet
           </div>
 
           <Field label="Min Stock Level ⚠️">
-            <input type="number" min="0" value={form.minStockLevel}
-              onChange={e=>setForm({...form,minStockLevel:e.target.value})}
-              placeholder="Show alert below this quantity" className={inputCls}/>
+            <input type="text" inputMode="decimal" autoComplete="off" value={form.minStockLevel}
+              onChange={e=>{
+                // allow only digits and one decimal point (e.g. 0.5, 1.3, 10, 2.)
+                const v = e.target.value.replace(",", ".");
+                if (v === "" || /^\d*\.?\d*$/.test(v)) setForm({...form,minStockLevel:v});
+              }}
+              placeholder="Show alert below this quantity (e.g. 0.5, 1.3, 10)" className={inputCls}/>
           </Field>
           <Field label="Description">
             <textarea rows={2} value={form.description} onChange={e=>setForm({...form,description:e.target.value})}

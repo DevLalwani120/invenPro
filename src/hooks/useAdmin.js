@@ -7,7 +7,7 @@ import {
 } from "../firebase/admin";
 import { adminCreateUser } from "../firebase/adminUsers";
 
-export function useAdmin() {
+export function useAdmin(uid) {
   const [categories, setCategories] = useState([]);
   const [units,      setUnits]      = useState([]);
   const [events,     setEvents]     = useState([]);
@@ -16,8 +16,10 @@ export function useAdmin() {
   const [loading,    setLoading]    = useState(true);
   const [error,      setError]      = useState(null);
 
-  const fetchAll = useCallback(async () => {
-    setLoading(true);
+  // silent = true -> refresh data in the background without the full-page
+  // spinner (used after add/edit/delete so open modals and toasts survive).
+  const fetchAll = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const [c, u, ev, us, ll] = await Promise.all([
@@ -35,13 +37,14 @@ export function useAdmin() {
     }
   }, []);
 
-  useEffect(() => { fetchAll(); }, [fetchAll]);
+  // Re-fetch when the signed-in user changes (data is loaded before login too)
+  useEffect(() => { fetchAll(); }, [fetchAll, uid]);
 
-  const wrap = (fn) => async (...args) => { await fn(...args); await fetchAll(); };
+  const wrap = (fn) => async (...args) => { await fn(...args); await fetchAll(true); };
 
   return {
     categories, units, events, users, loginLogs, loading, error,
-    refetch:        fetchAll,
+    refetch:        () => fetchAll(false),
     addCategory:    wrap(addCategory),
     updateCategory: wrap((id, d) => updateCategory(id, d)),
     deleteCategory: wrap(deleteCategory),
