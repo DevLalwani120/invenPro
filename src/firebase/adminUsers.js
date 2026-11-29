@@ -37,6 +37,7 @@ export async function adminCreateUser({ name, email, password, role = "user" }) 
     name: name.trim(),
     email: trimmedEmail,
     role,
+    status: "approved",
     active: true,
     createdAt: new Date(),
   });

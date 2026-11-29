@@ -19,7 +19,9 @@ export default function Auth() {
     switch (code) {
       case "auth/user-not-found":       return "No account found with this email.";
       case "auth/wrong-password":       return "Incorrect password. Try again.";
-      case "auth/email-already-in-use": return "This email is already registered. Please login.";
+      case "auth/email-already-in-use": return mode === "signup"
+        ? "A request for this email was already sent. Please wait for admin approval, or sign in to check its status."
+        : "This email is already registered. Please login.";
       case "auth/weak-password":        return "Password must be at least 6 characters.";
       case "auth/invalid-email":        return "Please enter a valid email address.";
       case "auth/too-many-requests":    return "Too many attempts. Please try again later.";
@@ -111,12 +113,12 @@ export default function Auth() {
             <div className="mb-6">
               <h2 className="text-2xl font-bold text-slate-800" style={{fontFamily:"'Syne',sans-serif"}}>
                 {mode === "login"  ? "Welcome back"      :
-                 mode === "signup" ? "Create account"    :
+                 mode === "signup" ? "Request access"    :
                                     "Reset password"}
               </h2>
               <p className="text-slate-500 text-sm mt-1">
                 {mode === "login"  ? "Sign in to your InvenPro account"        :
-                 mode === "signup" ? "Set up your inventory management system" :
+                 mode === "signup" ? "Your request goes to the admin. You can use InvenPro once it is approved." :
                                     "We'll send a reset link to your email"}
               </p>
             </div>
@@ -169,7 +171,7 @@ export default function Auth() {
                 style={{background:"linear-gradient(135deg,#0f766e,#0d9488)"}}>
                 {loading ? "Please wait…" :
                  mode === "login"  ? "Sign In"         :
-                 mode === "signup" ? "Create Account"  :
+                 mode === "signup" ? "Send Request"    :
                                     "Send Reset Email"}
               </button>
             </form>
@@ -183,6 +185,24 @@ export default function Auth() {
                 </button>
               </p>
             )} */}
+            {mode === "login" && (
+              <p className="text-center text-sm text-slate-500 mt-5">
+                Don't have an account?{" "}
+                <button onClick={()=>{ setMode("signup"); reset(); }}
+                  className="text-teal-600 font-semibold hover:text-teal-700 transition-colors">
+                  Request access
+                </button>
+              </p>
+            )}
+            {mode === "signup" && (
+              <p className="text-center text-sm text-slate-500 mt-5">
+                Already approved?{" "}
+                <button onClick={()=>{ setMode("login"); reset(); }}
+                  className="text-teal-600 font-semibold hover:text-teal-700 transition-colors">
+                  Sign in
+                </button>
+              </p>
+            )}
             {mode === "forgot" && (
               <p className="text-center text-sm text-slate-500 mt-5">
                 Remember it?{" "}

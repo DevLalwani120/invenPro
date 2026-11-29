@@ -7,17 +7,23 @@ import {
 } from "firebase/auth";
 import { auth }                          from "./config";
 import { upsertUser, addLoginLog }       from "./admin";
+import { ADMIN_EMAIL }                  from "./config";
 
+// Signup = access REQUEST. The account is created but stays "pending" until
+// the Super Admin / an Admin approves it from Admin Panel -> Requests.
+// Firebase allows one account per email, so a person can only ever request once.
 export const signup = async (email, password, name) => {
   const result = await createUserWithEmailAndPassword(auth, email, password);
   await updateProfile(result.user, { displayName: name });
-  // Save user to Firestore
+  const isSuper = email.trim().toLowerCase() === ADMIN_EMAIL.toLowerCase();
   await upsertUser(result.user.uid, {
-    name, email, role: "user", active: true,
+    name, email: email.trim().toLowerCase(), role: isSuper ? "admin" : "user",
+    status: isSuper ? "approved" : "pending",
+    active: isSuper,
+    requestedAt: new Date(),
     createdAt: new Date(),
   });
-  // Log first login
-  await addLoginLog(result.user.uid, email, name);
+  if (isSuper) await addLoginLog(result.user.uid, email, name);
   return result.user;
 };
 

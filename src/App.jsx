@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   LayoutDashboard, Package, Layers, BookUser, FileText, BookOpen, ClipboardList, FileSpreadsheet, Wheat,
-  Menu, X, RefreshCw, LogOut, ShieldCheck, Snowflake,
+  Menu, X, RefreshCw, LogOut, ShieldCheck, Snowflake, ChevronDown, Clock, XCircle,
 } from "lucide-react";
 import Dashboard    from "./pages/Dashboard";
 import ItemMaster   from "./pages/ItemMaster";
@@ -27,26 +27,85 @@ import { useEntries }    from "./hooks/useEntries";
 import { logout }        from "./firebase/auth";
 import { ADMIN_EMAIL }   from "./firebase/config";
 
-const NAV = [
-  { id:"dashboard",   label:"Dashboard",     icon:LayoutDashboard },
-  { id:"entry",       label:"Entry Sheet",   icon:FileText         },
-  { id:"items",       label:"Item Master",   icon:Package          },
-  { id:"itemimport",  label:"Import Items",  icon:FileSpreadsheet  },
-  { id:"consumptionimport", label:"Import Consumptions", icon:FileSpreadsheet },
-  { id:"sewaimport", label:"Import Sewa", icon:FileSpreadsheet },
-  { id:"batches",     label:"Batch Manager", icon:Layers           },
-  { id:"batchimport", label:"Import Batches",icon:FileSpreadsheet  },
-  { id:"ledger",      label:"Ledger Master", icon:BookUser         },
-  { id:"stockreport", label:"Stock Report",  icon:ClipboardList    },
-  { id:"batchledger", label:"Batch Ledger",  icon:BookOpen         },
-  { id:"coldstoragereport", label:"Cold Storage Report", icon:Snowflake },
-  { id:"consumables", label:"Consumables Report", icon:Wheat },
+// Sidebar structure: standalone links and collapsible groups.
+const NAV_STRUCTURE = [
+  { id:"dashboard", label:"Dashboard",   icon:LayoutDashboard },
+  {
+    group:"Transactions", icon:FileText,
+    children:[
+      { id:"entry",   label:"Entry Sheet",   icon:FileText },
+      { id:"batches", label:"Batch Manager", icon:Layers   },
+    ],
+  },
+  {
+    group:"Masters", icon:BookUser,
+    children:[
+      { id:"ledger", label:"Ledger Master", icon:BookUser },
+      { id:"items",  label:"Item Master",   icon:Package  },
+    ],
+  },
+  {
+    group:"Imports", icon:FileSpreadsheet,
+    children:[
+      { id:"sewaimport",        label:"Import Sewa",         icon:FileSpreadsheet },
+      { id:"consumptionimport", label:"Import Consumptions", icon:FileSpreadsheet },
+      { id:"batchimport",       label:"Import Batches",      icon:FileSpreadsheet },
+      { id:"itemimport",        label:"Import Items",        icon:FileSpreadsheet },
+    ],
+  },
+  {
+    group:"Reports", icon:ClipboardList,
+    children:[
+      { id:"stockreport",       label:"Stock Report",        icon:ClipboardList },
+      { id:"coldstoragereport", label:"Cold Storage Report", icon:Snowflake     },
+      { id:"batchledger",       label:"Batch Ledger",        icon:BookOpen      },
+      { id:"consumables",       label:"Consumables Report",  icon:Wheat         },
+    ],
+  },
 ];
+
+// Flat list (used for page-title lookup)
+const NAV = NAV_STRUCTURE.flatMap(n => n.children ? n.children : [n]);
+
+function AccessScreen({ kind, user }) {
+  const copy = {
+    loading:  { icon: Clock,       tone: "text-slate-400", title: "Setting up your account…",  text: "This only takes a moment." },
+    pending:  { icon: Clock,       tone: "text-amber-500", title: "Request sent — waiting for approval",
+                text: "Your access request has been sent to the admin. You can't send another one; just wait. Once it is approved you will get in automatically." },
+    rejected: { icon: XCircle,     tone: "text-red-500",   title: "Request declined",          text: "The admin did not approve this access request. Please contact the admin." },
+    inactive: { icon: ShieldCheck, tone: "text-red-500",   title: "Account deactivated",       text: "Your account is currently deactivated. Please contact the admin." },
+  }[kind];
+  const Icon = copy.icon;
+  return (
+    <div className="h-screen flex items-center justify-center bg-slate-50 p-6"
+      style={{fontFamily:"'DM Sans',sans-serif"}}>
+      <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-100 p-8 text-center">
+        {kind === "loading"
+          ? <div className="w-8 h-8 mx-auto mb-4 border-2 border-teal-500 border-t-transparent rounded-full animate-spin"/>
+          : <Icon size={44} className={`mx-auto mb-4 ${copy.tone}`}/>}
+        <h2 className="text-xl font-bold text-slate-800" style={{fontFamily:"'Syne',sans-serif"}}>{copy.title}</h2>
+        <p className="text-slate-500 text-sm mt-2 leading-relaxed">{copy.text}</p>
+        {user?.email && <p className="text-slate-400 text-xs mt-4">{user.email}</p>}
+        <button onClick={logout}
+          className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-slate-200 text-slate-600 text-sm font-medium hover:bg-slate-50 transition-colors">
+          <LogOut size={15}/> Sign Out
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export default function App() {
   const [page,     setPage]     = useState("dashboard");
   const [sideOpen, setSideOpen] = useState(false);
   const [highlightEntryId, setHighlightEntryId] = useState(null);
+  const [openGroups, setOpenGroups] = useState({ Transactions:true, Masters:false, Imports:false, Reports:false });
+  const toggleGroup = (g) => setOpenGroups(o => ({ ...o, [g]: !o[g] }));
+  // Expand the group that contains a page (used when jumping to a page from elsewhere)
+  const revealGroupOf = (id) => {
+    const g = NAV_STRUCTURE.find(n => n.children?.some(c => c.id === id));
+    if (g) setOpenGroups(o => ({ ...o, [g.group]: true }));
+  };
 
   const { user, loading: authLoading } = useAuth();
   const { profile, profileLoading } = useUserProfile(user?.uid);
@@ -68,7 +127,7 @@ export default function App() {
     addEvent, updateEvent, deleteEvent,
     updateUser,
     addUser,
-  } = useAdmin(user?.uid);
+  } = useAdmin(user?.uid, isAdmin);
 
   // Live, real-time inventory data — no manual refresh needed anywhere
   const {
@@ -82,7 +141,7 @@ export default function App() {
 
   const { addEntry, addEntriesBatch, updateEntry, deleteEntry } = useEntries();
 
-  const navigate = (id) => { setPage(id); setSideOpen(false); };
+  const navigate = (id) => { setPage(id); revealGroupOf(id); setSideOpen(false); };
 
   // Called from Stock Report when a transaction row is clicked.
   // Switches to Entry Sheet and scrolls/highlights that row.
@@ -90,6 +149,7 @@ export default function App() {
     if (!entryId) return;
     setHighlightEntryId(entryId);
     setPage("entry");
+    revealGroupOf("entry");
     setSideOpen(false);
     // Wait for the page to render, then scroll to the row
     setTimeout(() => {
@@ -103,6 +163,8 @@ export default function App() {
       }
     }, 150);
   };
+
+  const pendingRequests = isAdmin ? users.filter(u => u.status === "pending").length : 0;
 
   const itemMap = Object.fromEntries(items.map(i => [i.id, i]));
   const enrichedLowStock = lowStockItems.map(item => ({
@@ -119,6 +181,16 @@ export default function App() {
   );
 
   if (!user) return <Auth/>;
+
+  // ── Access gate ───────────────────────────────────────────────
+  // Super Admin always gets in. Everyone else needs an approved, active profile.
+  // Accounts created before the request flow have no `status` and count as approved.
+  if (!isSuperAdmin) {
+    if (profileLoading || !profile) return <AccessScreen kind="loading"/>;
+    if (profile.status === "pending")  return <AccessScreen kind="pending"  user={user}/>;
+    if (profile.status === "rejected") return <AccessScreen kind="rejected" user={user}/>;
+    if (profile.active === false)      return <AccessScreen kind="inactive" user={user}/>;
+  }
 
   return (
     <div className="h-screen flex overflow-hidden"
@@ -153,20 +225,54 @@ export default function App() {
         </div>
 
         <nav className="flex-1 px-3 space-y-1 overflow-y-auto">
-          {NAV.map(({ id, label, icon: Icon }) => {
-            const active = page === id;
+          {NAV_STRUCTURE.map((n) => {
+            if (!n.children) {
+              const { id, label, icon: Icon } = n;
+              const active = page === id;
+              return (
+                <button key={id} onClick={()=>navigate(id)}
+                  className={`w-full flex items-center gap-3 px-4 py-3.5 rounded-xl text-sm font-medium transition-all
+                    ${active ? "bg-white/15 text-white shadow-sm" : "text-white/60 hover:bg-white/8 hover:text-white"}`}>
+                  <Icon size={17}/>
+                  {label}
+                  {id === "dashboard" && totalAlerts > 0 && (
+                    <span className="ml-auto text-xs bg-red-500 text-white font-bold px-2 py-0.5 rounded-full">
+                      {totalAlerts}
+                    </span>
+                  )}
+                </button>
+              );
+            }
+
+            const GroupIcon = n.icon;
+            const hasActive = n.children.some(c => c.id === page);
+            const open = !!openGroups[n.group];
             return (
-              <button key={id} onClick={()=>navigate(id)}
-                className={`w-full flex items-center gap-3 px-4 py-3.5 rounded-xl text-sm font-medium transition-all
-                  ${active ? "bg-white/15 text-white shadow-sm" : "text-white/60 hover:bg-white/8 hover:text-white"}`}>
-                <Icon size={17}/>
-                {label}
-                {id === "dashboard" && totalAlerts > 0 && (
-                  <span className="ml-auto text-xs bg-red-500 text-white font-bold px-2 py-0.5 rounded-full">
-                    {totalAlerts}
-                  </span>
+              <div key={n.group}>
+                <button onClick={()=>toggleGroup(n.group)}
+                  className={`w-full flex items-center gap-3 px-4 py-3.5 rounded-xl text-sm font-semibold transition-all
+                    ${hasActive ? "text-white" : "text-white/70 hover:bg-white/8 hover:text-white"}`}>
+                  <GroupIcon size={17}/>
+                  {n.group}
+                  <ChevronDown size={15}
+                    className={`ml-auto transition-transform duration-200 ${open ? "rotate-180" : ""}`}/>
+                </button>
+                {open && (
+                  <div className="mt-1 ml-5 pl-3 border-l border-white/10 space-y-1">
+                    {n.children.map(({ id, label, icon: Icon }) => {
+                      const active = page === id;
+                      return (
+                        <button key={id} onClick={()=>navigate(id)}
+                          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all
+                            ${active ? "bg-white/15 text-white shadow-sm" : "text-white/55 hover:bg-white/8 hover:text-white"}`}>
+                          <Icon size={15}/>
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
-              </button>
+              </div>
             );
           })}
 
@@ -180,6 +286,11 @@ export default function App() {
                   ${page === "admin" ? "bg-white/15 text-white shadow-sm" : "text-white/60 hover:bg-white/8 hover:text-white"}`}>
                 <ShieldCheck size={17}/>
                 Admin Panel
+                {pendingRequests > 0 && (
+                  <span className="ml-auto text-xs bg-amber-500 text-white font-bold px-2 py-0.5 rounded-full">
+                    {pendingRequests}
+                  </span>
+                )}
               </button>
             </>
           )}

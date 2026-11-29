@@ -52,6 +52,14 @@ export const getUser = async (uid) => {
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 };
 
+// Live listener for ALL users (Admin Panel) so new access requests appear instantly.
+export const listenUsers = (callback, onError) =>
+  onSnapshot(
+    collection(db, "users"),
+    (snap) => callback(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+    (err) => { console.error(err); if (onError) onError(err); }
+  );
+
 // Live listener for ONE user's profile (role / active). Used so that changing
 // a user's role to "admin" in the Admin Panel takes effect without re-login.
 export const listenUser = (uid, callback, onError) =>

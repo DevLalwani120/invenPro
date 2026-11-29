@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plus, Trash2, ShieldCheck, Users, Tag, Ruler, Clock, CheckCircle, XCircle, RefreshCw, Zap, ArrowUpCircle, ArrowDownCircle, BellOff, Search, UserPlus, Eye, EyeOff, Pencil } from "lucide-react";
+import { Plus, Trash2, ShieldCheck, Users, Tag, Ruler, Clock, CheckCircle, XCircle, RefreshCw, Zap, ArrowUpCircle, ArrowDownCircle, BellOff, Search, UserPlus, Eye, EyeOff, Pencil, UserCheck } from "lucide-react";
 import { format } from "date-fns";
 import { Toast, useToast, Field, inputCls, Modal, SaveBtn } from "../components/ui";
 
@@ -8,6 +8,7 @@ const TABS = [
   { id:"units",      label:"Units",        icon:Ruler     },
   { id:"events",     label:"Event Master", icon:Zap        },
   { id:"alerts",     label:"Alert Exceptions", icon:BellOff },
+  { id:"requests",   label:"Requests",     icon:UserCheck },
   { id:"users",      label:"Users",        icon:Users     },
   { id:"logs",       label:"Login Report", icon:Clock     },
 ];
@@ -322,6 +323,90 @@ function AlertExceptionsTab({ items, stockMap, onToggleItem }) {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── Access Requests tab — approve / decline signup requests ───
+const toDate = (v) => v?.toDate?.() ?? (v instanceof Date ? v : null);
+
+function RequestsTab({ requests, onDecide }) {
+  const [toast, showToast] = useToast();
+  const [busyId, setBusyId] = useState(null);
+
+  const sorted = [...requests].sort((a, b) => {
+    if ((a.status === "pending") !== (b.status === "pending")) return a.status === "pending" ? -1 : 1;
+    return (toDate(b.requestedAt)?.getTime() ?? 0) - (toDate(a.requestedAt)?.getTime() ?? 0);
+  });
+
+  const decide = async (u, approve) => {
+    setBusyId(u.id);
+    try {
+      await onDecide(u.id, approve
+        ? { status: "approved", active: true, approvedAt: new Date() }
+        : { status: "rejected", active: false, rejectedAt: new Date() });
+      showToast(approve ? `${u.name || u.email} approved — they can access the site now` : "Request declined");
+    } catch {
+      showToast("Error updating request", "error");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <Toast toast={toast}/>
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+        {sorted.length === 0 ? (
+          <div className="py-10 text-center text-slate-400 text-sm">No access requests.</div>
+        ) : (
+          <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-100 text-slate-500 font-semibold text-xs uppercase tracking-wide">
+                {["#","Name","Email","Requested","Status","Actions"].map(h=>(
+                  <th key={h} className="text-left px-5 py-3.5">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {sorted.map((u, idx) => {
+                const when = toDate(u.requestedAt);
+                const pending = u.status === "pending";
+                return (
+                  <tr key={u.id} className="border-b border-slate-50 hover:bg-slate-50/60 transition-colors">
+                    <td className="px-5 py-4 text-slate-400 text-xs">{idx+1}</td>
+                    <td className="px-5 py-4 font-semibold text-slate-800">{u.name || "—"}</td>
+                    <td className="px-5 py-4 text-slate-500">{u.email}</td>
+                    <td className="px-5 py-4 text-slate-500 text-xs">{when ? format(when, "dd MMM yyyy · hh:mm a") : "—"}</td>
+                    <td className="px-5 py-4">
+                      <span className={`px-2.5 py-1 rounded-lg text-xs font-semibold
+                        ${pending ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-600"}`}>
+                        {pending ? "Pending" : "Declined"}
+                      </span>
+                    </td>
+                    <td className="px-5 py-4">
+                      <div className="flex gap-2">
+                        <button onClick={() => decide(u, true)} disabled={busyId === u.id}
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition-colors disabled:opacity-50">
+                          Approve
+                        </button>
+                        {pending && (
+                          <button onClick={() => decide(u, false)} disabled={busyId === u.id}
+                            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-50 text-red-500 hover:bg-red-100 transition-colors disabled:opacity-50">
+                            Decline
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
           </div>
         )}
       </div>
@@ -648,6 +733,9 @@ export default function AdminPanel({
   currentUid, isSuperAdmin, superAdminEmail,
 }) {
   const [tab, setTab] = useState("categories");
+  const requests   = users.filter(u => u.status === "pending" || u.status === "rejected");
+  const pendingCnt = users.filter(u => u.status === "pending").length;
+  const members    = users.filter(u => u.status !== "pending" && u.status !== "rejected");
 
   return (
     <div className="space-y-6">
@@ -685,7 +773,8 @@ export default function AdminPanel({
             {id === "units"      && <span className="bg-white/20 text-xs px-1.5 py-0.5 rounded-md">{units.length}</span>}
             {id === "events"     && <span className="bg-white/20 text-xs px-1.5 py-0.5 rounded-md">{events.length}</span>}
             {id === "alerts"     && <span className="bg-white/20 text-xs px-1.5 py-0.5 rounded-md">{items.filter(i => i.alertExempt).length}</span>}
-            {id === "users"      && <span className="bg-white/20 text-xs px-1.5 py-0.5 rounded-md">{users.length}</span>}
+            {id === "requests"   && pendingCnt > 0 && <span className="bg-amber-500 text-white text-xs px-1.5 py-0.5 rounded-md">{pendingCnt}</span>}
+            {id === "users"      && <span className="bg-white/20 text-xs px-1.5 py-0.5 rounded-md">{members.length}</span>}
             {id === "logs"       && <span className="bg-white/20 text-xs px-1.5 py-0.5 rounded-md">{loginLogs.length}</span>}
           </button>
         ))}
@@ -713,8 +802,11 @@ export default function AdminPanel({
           {tab === "alerts" && (
             <AlertExceptionsTab items={items} stockMap={stockMap} onToggleItem={updateItem}/>
           )}
+          {tab === "requests" && (
+            <RequestsTab requests={requests} onDecide={updateUser}/>
+          )}
           {tab === "users" && (
-            <UsersTab users={users} onToggle={updateUser} onAddUser={addUser}
+            <UsersTab users={members} onToggle={updateUser} onAddUser={addUser}
               currentUid={currentUid} isSuperAdmin={isSuperAdmin} superAdminEmail={superAdminEmail}/>
           )}
           {tab === "logs" && (

@@ -3,11 +3,11 @@ import {
   getCategories, addCategory, updateCategory, deleteCategory,
   getUnits, addUnit, updateUnit, deleteUnit,
   getEvents, addEvent, updateEvent, deleteEvent,
-  getUsers, updateUser, getLoginLogs,
+  getUsers, updateUser, getLoginLogs, listenUsers,
 } from "../firebase/admin";
 import { adminCreateUser } from "../firebase/adminUsers";
 
-export function useAdmin(uid) {
+export function useAdmin(uid, live = false) {
   const [categories, setCategories] = useState([]);
   const [units,      setUnits]      = useState([]);
   const [events,     setEvents]     = useState([]);
@@ -39,6 +39,12 @@ export function useAdmin(uid) {
 
   // Re-fetch when the signed-in user changes (data is loaded before login too)
   useEffect(() => { fetchAll(); }, [fetchAll, uid]);
+
+  // Admins get a live users list, so signup requests show up without refresh.
+  useEffect(() => {
+    if (!uid || !live) return undefined;
+    return listenUsers((list) => setUsers(list));
+  }, [uid, live]);
 
   const wrap = (fn) => async (...args) => { await fn(...args); await fetchAll(true); };
 
