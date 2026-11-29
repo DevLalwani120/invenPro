@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   LayoutDashboard, Package, Layers, BookUser, FileText, BookOpen, ClipboardList, FileSpreadsheet, Wheat,
-  Menu, X, RefreshCw, LogOut, ShieldCheck, Snowflake, ChevronDown, Clock, XCircle,
+  Menu, X, RefreshCw, LogOut, ShieldCheck, Snowflake, ChevronDown, Clock, XCircle, Receipt,
 } from "lucide-react";
 import Dashboard    from "./pages/Dashboard";
 import ItemMaster   from "./pages/ItemMaster";
@@ -19,6 +19,8 @@ import ConsumablesReport from "./pages/ConsumablesReport";
 import AdminPanel   from "./pages/AdminPanel";
 import Auth         from "./pages/Auth";
 import AlertBell    from "./components/AlertBell";
+import ProfileMenu  from "./components/ProfileMenu";
+import TransactionReports from "./pages/TransactionReports";
 import { useInventory }  from "./hooks/useInventory";
 import { useAuth }       from "./hooks/useAuth";
 import { useAdmin }      from "./hooks/useAdmin";
@@ -56,6 +58,7 @@ const NAV_STRUCTURE = [
   {
     group:"Reports", icon:ClipboardList,
     children:[
+      { id:"txnreports",        label:"Transaction Reports", icon:Receipt       },
       { id:"stockreport",       label:"Stock Report",        icon:ClipboardList },
       { id:"coldstoragereport", label:"Cold Storage Report", icon:Snowflake     },
       { id:"batchledger",       label:"Batch Ledger",        icon:BookOpen      },
@@ -212,7 +215,7 @@ export default function App() {
                 <Package size={18} className="text-teal-300"/>
               </div>
               <span className="text-white font-bold text-xl" style={{fontFamily:"'Syne',sans-serif"}}>
-                InvenPro
+                Langar Store
               </span>
             </div>
             <p className="text-teal-300/60 text-xs mt-1.5 ml-0.5">
@@ -306,7 +309,7 @@ export default function App() {
                 </span>
               )}
             </div>
-            <p className="text-white/90 text-sm font-semibold truncate">{user.displayName || "User"}</p>
+            <p className="text-white/90 text-sm font-semibold truncate">{profile?.name || user.displayName || "User"}</p>
             <p className="text-teal-300/60 text-xs truncate">{user.email}</p>
           </div>
           <button onClick={logout}
@@ -324,12 +327,12 @@ export default function App() {
             className="lg:hidden p-2 rounded-xl hover:bg-slate-100 text-slate-600">
             <Menu size={20}/>
           </button>
-          <div className="flex-1">
-            <h2 className="text-slate-800 font-bold text-lg" style={{fontFamily:"'Syne',sans-serif"}}>
-              {page === "admin" ? "Admin Panel" : NAV.find(n=>n.id===page)?.label}
+          <div className="flex-1 min-w-0">
+            <h2 className="text-slate-800 font-bold text-lg truncate" style={{fontFamily:"'Syne',sans-serif"}}>
+              Radha Soami Ji 🙏
             </h2>
-            <p className="text-slate-400 text-xs mt-0.5 flex items-center gap-1.5">
-              InvenPro · Inventory Management System
+            <p className="text-slate-400 text-xs mt-0.5 flex items-center gap-1.5 truncate">
+              {page === "admin" ? "Admin Panel" : NAV.find(n=>n.id===page)?.label} · Langar Store
               <span className="inline-flex items-center gap-1 text-emerald-500">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"/> Live
               </span>
@@ -343,6 +346,7 @@ export default function App() {
             itemMap={itemMap}
             onNavigate={navigate}
           />
+          <ProfileMenu user={user} displayName={profile?.name}/>
         </header>
 
         <main className="flex-1 overflow-auto p-4 lg:p-8">
@@ -406,6 +410,10 @@ export default function App() {
           {!loading && page === "ledger" && (
             <LedgerMaster ledger={ledger}
               addLedger={addLedger} updateLedger={updateLedger} deleteLedger={deleteLedger}/>
+          )}
+
+          {!loading && page === "txnreports" && (
+            <TransactionReports items={items} entries={entries} events={events} ledger={ledger}/>
           )}
 
           {!loading && page === "stockreport" && (

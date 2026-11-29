@@ -76,7 +76,7 @@ export default function ItemImport({ items, categories, units, addItem }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "InvenPro_Item_Import_Template.xlsx";
+    a.download = "Langar_Store_Item_Import_Template.xlsx";
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

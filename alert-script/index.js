@@ -120,7 +120,7 @@ function buildHTML({ itemMap, ledgerMap, stockMap, expiredBatches, expiringBatch
     <div style="display:flex;align-items:center;gap:14px;">
       <span style="font-size:36px;">📦</span>
       <div>
-        <h1 style="margin:0;color:#fff;font-size:24px;font-weight:700;letter-spacing:-.3px;">InvenPro Alert</h1>
+        <h1 style="margin:0;color:#fff;font-size:24px;font-weight:700;letter-spacing:-.3px;">Langar Store Alert</h1>
         <p style="margin:5px 0 0;color:rgba(255,255,255,.7);font-size:13px;">${today}</p>
       </div>
     </div>
@@ -181,7 +181,7 @@ function buildHTML({ itemMap, ledgerMap, stockMap, expiredBatches, expiringBatch
 
   <!-- Footer -->
   <div style="background:#f8fafc;padding:16px 36px;border-top:1px solid #f1f5f9;text-align:center;">
-    <p style="margin:0;color:#94a3b8;font-size:12px;">Sent automatically by InvenPro · Daily 9:00 AM IST · Please take action promptly</p>
+    <p style="margin:0;color:#94a3b8;font-size:12px;">Sent automatically by Langar Store · Daily 9:00 AM IST · Please take action promptly</p>
   </div>
 </div>
 </body></html>`;
@@ -202,12 +202,12 @@ async function main() {
 
   const html    = buildHTML(data);
   const today   = new Date().toLocaleDateString("en-IN", { day:"2-digit", month:"short", year:"numeric" });
-  const subject = `⚠️ InvenPro — ${total} inventory alert${total>1?"s":""} · ${today}`;
+  const subject = `⚠️ Langar Store — ${total} inventory alert${total>1?"s":""} · ${today}`;
 
   const results = await Promise.allSettled(
     RECIPIENTS.map(({ name, email }) =>
       transporter.sendMail({
-        from:    `"InvenPro Alerts" <${process.env.GMAIL_USER}>`,
+        from:    `"Langar Store Alerts" <${process.env.GMAIL_USER}>`,
         to:      email,
         subject,
         html,

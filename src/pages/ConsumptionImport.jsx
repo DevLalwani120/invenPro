@@ -138,7 +138,7 @@ export default function ConsumptionImport({ items, batches, events, batchTxnMap,
     }
 
     const wb = new ExcelJS.Workbook();
-    wb.creator = "InvenPro";
+    wb.creator = "Langar Store";
     const ws = wb.addWorksheet("Consumptions");
     const listWs = wb.addWorksheet("Lists");
     listWs.state = "veryHidden";
@@ -190,7 +190,7 @@ export default function ConsumptionImport({ items, batches, events, batchTxnMap,
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `InvenPro_Consumption_Template_${consumptionMonth}.xlsx`;
+    a.download = `Langar_Store_Consumption_Template_${consumptionMonth}.xlsx`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -294,7 +294,7 @@ export default function ConsumptionImport({ items, batches, events, batchTxnMap,
     const workingBatchQty = {};
 
     // Start from the SAME current batch closing quantity used everywhere else
-    // in InvenPro. This means the number shown as Available Qty is the exact
+    // in Langar Store. This means the number shown as Available Qty is the exact
     // number used for import validation.
     (batches || []).forEach((batch) => {
       workingBatchQty[batch.id] = getCurrentBatchAvailability(batch);

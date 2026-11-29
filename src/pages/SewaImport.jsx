@@ -191,7 +191,7 @@ export default function SewaImport({
     }
 
     const wb = new ExcelJS.Workbook();
-    wb.creator = "InvenPro";
+    wb.creator = "Langar Store";
 
     const ws = wb.addWorksheet("Sewa");
     const listWs = wb.addWorksheet("Lists");
@@ -310,7 +310,7 @@ export default function SewaImport({
     const a = document.createElement("a");
 
     a.href = url;
-    a.download = "InvenPro_Sewa_Template.xlsx";
+    a.download = "Langar_Store_Sewa_Template.xlsx";
 
     document.body.appendChild(a);
     a.click();

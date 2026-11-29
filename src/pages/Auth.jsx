@@ -65,7 +65,7 @@ export default function Auth() {
           <div className="w-10 h-10 rounded-xl bg-teal-400/20 flex items-center justify-center">
             <Package size={20} className="text-teal-300"/>
           </div>
-          <span className="text-white font-bold text-2xl" style={{fontFamily:"'Syne',sans-serif"}}>InvenPro</span>
+          <span className="text-white font-bold text-2xl" style={{fontFamily:"'Syne',sans-serif"}}>Langar Store</span>
         </div>
         <div>
           <h1 className="text-4xl font-bold text-white leading-tight mb-4" style={{fontFamily:"'Syne',sans-serif"}}>
@@ -98,7 +98,7 @@ export default function Auth() {
             <div className="w-8 h-8 rounded-xl flex items-center justify-center" style={{background:"linear-gradient(135deg,#0f766e,#0d9488)"}}>
               <Package size={16} className="text-white"/>
             </div>
-            <span className="font-bold text-xl text-slate-800" style={{fontFamily:"'Syne',sans-serif"}}>InvenPro</span>
+            <span className="font-bold text-xl text-slate-800" style={{fontFamily:"'Syne',sans-serif"}}>Langar Store</span>
           </div>
 
           <div className="bg-white rounded-2xl shadow-xl border border-slate-100 p-8">
@@ -117,8 +117,8 @@ export default function Auth() {
                                     "Reset password"}
               </h2>
               <p className="text-slate-500 text-sm mt-1">
-                {mode === "login"  ? "Sign in to your InvenPro account"        :
-                 mode === "signup" ? "Your request goes to the admin. You can use InvenPro once it is approved." :
+                {mode === "login"  ? "Sign in to your Langar Store account"        :
+                 mode === "signup" ? "Your request goes to the admin. You can use Langar Store once it is approved." :
                                     "We'll send a reset link to your email"}
               </p>
             </div>

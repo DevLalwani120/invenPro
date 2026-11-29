@@ -95,7 +95,7 @@ export default function ItemMaster({ items, stockMap, addItem, updateItem, delet
     setExporting(true);
     try {
       const wb = new ExcelJS.Workbook();
-      wb.creator = "InvenPro";
+      wb.creator = "Langar Store";
       const ws = wb.addWorksheet("Item Master");
 
       const columns = [
@@ -176,7 +176,7 @@ export default function ItemMaster({ items, stockMap, addItem, updateItem, delet
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `InvenPro_Item_Master_${format(new Date(), "yyyy-MM-dd")}.xlsx`;
+      a.download = `Langar_Store_Item_Master_${format(new Date(), "yyyy-MM-dd")}.xlsx`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);

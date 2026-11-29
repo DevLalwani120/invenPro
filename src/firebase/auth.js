@@ -4,6 +4,9 @@ import {
   signOut,
   sendPasswordResetEmail,
   updateProfile,
+  updatePassword,
+  reauthenticateWithCredential,
+  EmailAuthProvider,
 } from "firebase/auth";
 import { auth }                          from "./config";
 import { upsertUser, addLoginLog }       from "./admin";
@@ -32,6 +35,25 @@ export const login = async (email, password) => {
   // Log login
   await addLoginLog(result.user.uid, email, result.user.displayName || email);
   return result.user;
+};
+
+/** Change display name (Auth profile + Firestore users/{uid}). */
+export const changeDisplayName = async (name) => {
+  const user = auth.currentUser;
+  if (!user) throw new Error("Not signed in");
+  const clean = name.trim();
+  await updateProfile(user, { displayName: clean });
+  await upsertUser(user.uid, { name: clean });
+  return clean;
+};
+
+/** Change password. Firebase needs a recent login, so re-verify the current password first. */
+export const changePassword = async (currentPassword, newPassword) => {
+  const user = auth.currentUser;
+  if (!user) throw new Error("Not signed in");
+  const cred = EmailAuthProvider.credential(user.email, currentPassword);
+  await reauthenticateWithCredential(user, cred);
+  await updatePassword(user, newPassword);
 };
 
 export const logout = () => signOut(auth);

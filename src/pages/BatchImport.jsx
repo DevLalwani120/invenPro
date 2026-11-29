@@ -140,7 +140,7 @@ export default function BatchImport({ items, batches, ledger, addBatch }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "InvenPro_Batch_Import_Template.xlsx";
+    a.download = "Langar_Store_Batch_Import_Template.xlsx";
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

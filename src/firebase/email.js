@@ -13,7 +13,7 @@ export function buildAlertBody({ expiredBatches, expiringBatches, lowStockItems,
   });
 
   const lines = [];
-  lines.push(`InvenPro Daily Inventory Alert`);
+  lines.push(`Langar Store Daily Inventory Alert`);
   lines.push(`Date: ${today}`);
   lines.push(`${"─".repeat(40)}`);
 
@@ -47,7 +47,7 @@ export function buildAlertBody({ expiredBatches, expiringBatches, lowStockItems,
   lines.push(`\n${"─".repeat(40)}`);
   lines.push(`Total Alerts: ${expiredBatches.length + expiringBatches.length + lowStockItems.length}`);
   lines.push(`\nPlease take action as soon as possible.`);
-  lines.push(`— InvenPro Inventory System`);
+  lines.push(`— Langar Store Inventory System`);
 
   return lines.join("\n");
 }
@@ -95,7 +95,7 @@ export function buildAlertHTML({ expiredBatches, expiringBatches, lowStockItems,
       <div style="display:flex;align-items:center;gap:12px;">
         <span style="font-size:28px;">📦</span>
         <div>
-          <h1 style="margin:0;color:#fff;font-size:20px;font-weight:700;">InvenPro Alert</h1>
+          <h1 style="margin:0;color:#fff;font-size:20px;font-weight:700;">Langar Store Alert</h1>
           <p style="margin:4px 0 0;color:rgba(255,255,255,.75);font-size:13px;">${today}</p>
         </div>
       </div>
@@ -147,7 +147,7 @@ export function buildAlertHTML({ expiredBatches, expiringBatches, lowStockItems,
 
     <!-- Footer -->
     <div style="background:#f8fafc;padding:16px 32px;border-top:1px solid #f1f5f9;text-align:center;">
-      <p style="margin:0;color:#94a3b8;font-size:12px;">Sent by InvenPro Inventory System · Please take action promptly</p>
+      <p style="margin:0;color:#94a3b8;font-size:12px;">Sent by Langar Store Inventory System · Please take action promptly</p>
     </div>
 
   </div>
@@ -175,7 +175,7 @@ export async function sendEmailAlerts({ expiredBatches, expiringBatches, lowStoc
         {
           to_name:    name,
           to_email:   email,
-          subject:    `⚠️ InvenPro Alert — ${total} issue${total > 1 ? "s" : ""} · ${today}`,
+          subject:    `⚠️ Langar Store Alert — ${total} issue${total > 1 ? "s" : ""} · ${today}`,
           html_body:  htmlBody,
           plain_body: plainBody,
           total_alerts: String(total),
