@@ -215,7 +215,7 @@ export default function BatchImport({ items, batches, ledger, addBatch }) {
 
     const quantity = quantityRaw != null && quantityRaw !== "" ? Number(quantityRaw) : NaN;
     if (quantityRaw == null || quantityRaw === "") errors.push("Opening Qty is required");
-    else if (isNaN(quantity) || quantity < 0) errors.push("Opening Qty must be a number ≥ 0");
+    else if (isNaN(quantity)) errors.push("Opening Qty must be a number");
 
     const purchasePrice = purchaseRaw != null && purchaseRaw !== "" ? Number(purchaseRaw) : "";
     if (purchasePrice !== "" && isNaN(purchasePrice)) errors.push("Purchase Price must be a number");

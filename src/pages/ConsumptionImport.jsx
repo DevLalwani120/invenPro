@@ -103,7 +103,7 @@ export default function ConsumptionImport({ items, batches, events, batchTxnMap,
     );
 
   const getCurrentBatchAvailability = (batch) =>
-    Math.max(0, Number(computeClosingQty(batch, batchTxnMap || {})) || 0);
+    Number(computeClosingQty(batch, batchTxnMap || {})) || 0;
 
   const getItemAvailableQty = (itemId) =>
     (batches || [])
@@ -113,11 +113,10 @@ export default function ConsumptionImport({ items, batches, events, batchTxnMap,
   const getRowAvailability = (row) =>
     row?.matchedItemId ? getItemAvailableQty(row.matchedItemId) : 0;
 
-  const isRowInsufficient = (row) => {
-    const requested = rowTotalQty(row);
-    const available = getRowAvailability(row);
-    return requested > 0 && requested > available + 0.000001;
-  };
+  // Stock is allowed to go negative, so insufficient stock never blocks a row.
+  const isRowInsufficient = () => false;
+  const willGoNegative = (row) =>
+    rowTotalQty(row) !== 0 && rowTotalQty(row) > getRowAvailability(row) + 0.000001;
 
   // Only rows that are actually importable are counted for the Import button.
   // A different insufficient row must never prevent a valid row such as
@@ -176,11 +175,11 @@ export default function ConsumptionImport({ items, batches, events, batchTxnMap,
         ws.getCell(row, col).dataValidation = {
           type: "decimal",
           allowBlank: true,
-          operator: "greaterThanOrEqual",
-          formulae: [0],
+          operator: "between",
+          formulae: [-1000000000, 1000000000],
           showErrorMessage: true,
           errorTitle: "Invalid Quantity",
-          error: "Consumption quantity must be a number greater than or equal to 0.",
+          error: "Consumption quantity must be a number.",
         };
       }
     }
@@ -230,11 +229,11 @@ export default function ConsumptionImport({ items, batches, events, batchTxnMap,
           const raw = row.getCell(index + 2).value;
           if (raw == null || raw === "") return;
           const qty = excelNumber(raw);
-          if (!Number.isFinite(qty) || qty < 0) {
+          if (!Number.isFinite(qty)) {
             hasInvalidQuantity = true;
             return;
           }
-          if (qty > 0) {
+          if (qty !== 0) {
             if (Number(day) > maxValidDay) {
               hasInvalidQuantity = true;
               return;
@@ -307,16 +306,10 @@ export default function ConsumptionImport({ items, batches, events, batchTxnMap,
     // Example: Excel total = 60 and current available = 215.4 -> allowed.
     // Only an item whose total Excel quantity is greater than its current
     // available quantity is blocked.
-    const importableRows = selectedRows.filter((row) => {
-      const requested = rowTotalQty(row);
-      const available = getRowAvailability(row);
-      return requested <= available + 0.000001;
-    });
+    const importableRows = selectedRows;
 
     if (importableRows.length === 0) {
-      errors.push(
-        "No selected item has sufficient available stock to import."
-      );
+      errors.push("No selected item to import.");
       return { planByDate: {}, errors };
     }
 
@@ -332,7 +325,7 @@ export default function ConsumptionImport({ items, batches, events, batchTxnMap,
 
       for (const row of importableRows) {
         const qty = Number(row.quantities[String(day)] || 0);
-        if (!(qty > 0)) continue;
+        if (!(qty !== 0)) continue;
 
         const item = itemIdMap[row.matchedItemId];
         if (!item) continue;
@@ -343,7 +336,6 @@ export default function ConsumptionImport({ items, batches, events, batchTxnMap,
             batch,
             available: Number(workingBatchQty[batch.id] || 0),
           }))
-          .filter(({ available }) => available > 0.0000001)
           .sort((a, b) => {
             const aExpiry = a.batch.expiryDate
               ? new Date(a.batch.expiryDate).getTime()
@@ -354,38 +346,42 @@ export default function ConsumptionImport({ items, batches, events, batchTxnMap,
             return aExpiry - bExpiry;
           });
 
+        if (itemBatches.length === 0) {
+          errors.push(`${item.name} on ${dateKey}: no batch exists for this item — create a batch first.`);
+          continue;
+        }
+
+        // Use batches with stock first (earliest expiry first). Whatever is
+        // left over goes onto the last batch used, letting it go negative.
+        const withStock = itemBatches.filter(({ available }) => available > 0.0000001);
         let remaining = qty;
-
-        for (const candidate of itemBatches) {
-          if (remaining <= 0.0000001) break;
-
-          const take = Math.min(remaining, candidate.available);
-          if (take <= 0) continue;
-
+        const pushRow = (batch, q) => {
           rowsForDate.push({
             itemId: item.id,
-            batchId: candidate.batch.id,
-            qty: formatQty(take),
+            batchId: batch.id,
+            qty: formatQty(q),
             rate: null,
             amount: null,
           });
+          workingBatchQty[batch.id] = Number(workingBatchQty[batch.id] || 0) - q;
+        };
 
-          workingBatchQty[candidate.batch.id] =
-            Number(workingBatchQty[candidate.batch.id] || 0) - take;
-
-          remaining -= take;
-        }
-
-        // This can only happen if the stock changed between rendering and
-        // clicking Import. In that case fail safely rather than writing a
-        // partial transaction.
-        if (remaining > 0.0000001) {
-          errors.push(
-            `${item.name} on ${dateKey}: stock changed and only ${formatQty(
-              qty - remaining
-            )} of ${formatQty(qty)} could be allocated.`
-          );
-          continue;
+        if (qty > 0) {
+          let lastBatch = null;
+          for (const candidate of withStock) {
+            if (remaining <= 0.0000001) break;
+            const take = Math.min(remaining, candidate.available);
+            if (take <= 0) continue;
+            pushRow(candidate.batch, take);
+            lastBatch = candidate.batch;
+            remaining -= take;
+          }
+          if (remaining > 0.0000001) {
+            pushRow((lastBatch || itemBatches[0].batch), remaining);
+          }
+        } else {
+          // Negative quantity = reversal; put it back on the earliest-expiry batch.
+          pushRow(itemBatches[0].batch, qty);
         }
       }
 
@@ -536,10 +532,11 @@ export default function ConsumptionImport({ items, batches, events, batchTxnMap,
                       const daysFilled = Object.keys(row.quantities).length;
                       const total = rowTotalQty(row);
                       const available = getRowAvailability(row);
-                      const insufficient = total > available + 0.0000001;
+                      const insufficient = false;
+                      const negative = total > available + 0.0000001;
                       const hasQty = total > 0;
                       return (
-                        <tr key={row._rowNum} className={`border-b border-slate-50 hover:bg-slate-50/50 ${insufficient && hasQty ? "bg-red-50/60" : ""}`}>
+                        <tr key={row._rowNum} className={`border-b border-slate-50 hover:bg-slate-50/50 ${negative && hasQty ? "bg-amber-50/60" : ""}`}>
                           <td className="px-4 py-3 text-center">
                             <button
                               onClick={() => setRowSelected(row._rowNum, !row.selected)}
@@ -563,9 +560,9 @@ export default function ConsumptionImport({ items, batches, events, batchTxnMap,
                           <td className="px-4 py-3 font-medium text-slate-700">{row.sourceName}</td>
                           <td className="px-4 py-3 text-emerald-700 font-semibold">{itemNameById[row.matchedItemId]}</td>
                           <td className="px-4 py-3 text-center text-slate-600">{daysFilled}</td>
-                          <td className={`px-4 py-3 text-right font-semibold ${insufficient && hasQty ? "text-red-600" : "text-slate-700"}`}>{formatQty(total)}</td>
-                          <td className={`px-4 py-3 text-right font-semibold ${insufficient && hasQty ? "text-red-600" : "text-slate-700"}`}>{formatQty(available)}</td>
-                          <td className="px-4 py-3">{row.hasInvalidQuantity ? <span className="text-xs font-semibold text-red-600 bg-red-50 px-2 py-1 rounded-lg">Invalid quantity</span> : insufficient && hasQty ? <span className="text-xs font-semibold text-red-600 bg-red-50 px-2 py-1 rounded-lg">Insufficient stock</span> : <span className="text-xs font-semibold text-emerald-600 bg-emerald-50 px-2 py-1 rounded-lg">Matched</span>}</td>
+                          <td className={`px-4 py-3 text-right font-semibold ${negative && hasQty ? "text-amber-700" : "text-slate-700"}`}>{formatQty(total)}</td>
+                          <td className={`px-4 py-3 text-right font-semibold ${available < 0 ? "text-red-600" : "text-slate-700"}`}>{formatQty(available)}</td>
+                          <td className="px-4 py-3">{row.hasInvalidQuantity ? <span className="text-xs font-semibold text-red-600 bg-red-50 px-2 py-1 rounded-lg">Invalid quantity</span> : negative && hasQty ? <span className="text-xs font-semibold text-amber-700 bg-amber-50 px-2 py-1 rounded-lg">Stock will go negative</span> : <span className="text-xs font-semibold text-emerald-600 bg-emerald-50 px-2 py-1 rounded-lg">Matched</span>}</td>
                         </tr>
                       );
                     })}

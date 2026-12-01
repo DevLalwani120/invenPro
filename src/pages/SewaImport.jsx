@@ -410,11 +410,8 @@ export default function SewaImport({
           !sourceItem ||
           !name ||
           !Number.isFinite(qty) ||
-          qty < 0 ||
           !Number.isFinite(rate) ||
-          rate < 0 ||
-          !Number.isFinite(amount) ||
-          amount < 0;
+          !Number.isFinite(amount);
 
         rows.push({
           _rowNum: rowNumber,

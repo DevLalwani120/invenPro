@@ -8,6 +8,7 @@ import ItemMaster   from "./pages/ItemMaster";
 import ItemImport   from "./pages/ItemImport";
 import ConsumptionImport from "./pages/ConsumptionImport";
 import SewaImport from "./pages/SewaImport";
+import EntryImport from "./pages/EntryImport";
 import BatchManager from "./pages/BatchManager";
 import BatchImport  from "./pages/BatchImport";
 import LedgerMaster from "./pages/LedgerMaster";
@@ -49,6 +50,7 @@ const NAV_STRUCTURE = [
   {
     group:"Imports", icon:FileSpreadsheet,
     children:[
+      { id:"entryimport",       label:"Import Entries",      icon:FileSpreadsheet },
       { id:"sewaimport",        label:"Import Sewa",         icon:FileSpreadsheet },
       { id:"consumptionimport", label:"Import Consumptions", icon:FileSpreadsheet },
       { id:"batchimport",       label:"Import Batches",      icon:FileSpreadsheet },
@@ -391,6 +393,12 @@ export default function App() {
               items={items} batches={batches}
               events={events} batchTxnMap={batchTxnMap}
               addEntriesBatch={addEntriesBatch}
+            />
+          )}
+          {!loading && page === "entryimport" && (
+            <EntryImport
+              items={items} batches={batches} events={events} ledger={ledger}
+              batchTxnMap={batchTxnMap} addEntriesBatch={addEntriesBatch}
             />
           )}
           {!loading && page === "sewaimport" && (

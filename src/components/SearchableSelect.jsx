@@ -14,6 +14,8 @@ export default function SearchableSelect({
   placeholder = "Select…",
   disabled = false,
   clearable = true,
+  className = "",
+  invalid = false,
 }) {
   const [open, setOpen]     = useState(false);
   const [query, setQuery]   = useState("");
@@ -57,16 +59,16 @@ export default function SearchableSelect({
   };
 
   return (
-    <div className="relative" ref={wrapRef}>
+    <div className={`relative ${className}`} ref={wrapRef}>
       <button
         type="button"
         disabled={disabled}
         onClick={() => setOpen(o => !o)}
         className={`w-full flex items-center justify-between gap-2 px-4 py-2.5 rounded-xl border text-sm text-left
           bg-white transition-colors focus:outline-none focus:ring-2 focus:ring-teal-400
-          ${disabled ? "opacity-60 cursor-not-allowed border-slate-200" : "border-slate-200 hover:border-teal-300 cursor-pointer"}`}
+          ${disabled ? "opacity-60 cursor-not-allowed border-slate-200" : invalid ? "border-red-300 hover:border-red-400 cursor-pointer" : "border-slate-200 hover:border-teal-300 cursor-pointer"}`}
       >
-        <span className={selected ? "text-slate-800" : "text-slate-400"}>
+        <span className={`truncate ${selected ? "text-slate-800" : "text-slate-400"}`}>
           {selected ? selected.label : placeholder}
         </span>
         <span className="flex items-center gap-1 shrink-0">

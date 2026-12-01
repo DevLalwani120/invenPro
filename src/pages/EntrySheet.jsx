@@ -116,19 +116,19 @@ export default function EntrySheet({ items, batches, stockMap, batchTxnMap, even
     if (field === "qty") {
       if (lastEdited[idx] === "amount" && next.amount !== "") {
         const amt = Number(next.amount);
-        next.rate = qty > 0 ? roundValue(amt / qty, decimalMode) : "";
+        next.rate = qty !== 0 ? roundValue(amt / qty, decimalMode) : "";
       } else if (next.rate !== "") {
         next.amount = roundValue(qty * Number(next.rate), decimalMode);
       }
     }
     if (field === "rate") {
       setLastEdited(prev => ({ ...prev, [idx]: "rate" }));
-      if (qty > 0 && value !== "") next.amount = roundValue(qty * Number(value), decimalMode);
+      if (qty !== 0 && value !== "") next.amount = roundValue(qty * Number(value), decimalMode);
       else if (value === "") next.amount = "";
     }
     if (field === "amount") {
       setLastEdited(prev => ({ ...prev, [idx]: "amount" }));
-      if (qty > 0 && value !== "") next.rate = roundValue(Number(value) / qty, decimalMode);
+      if (qty !== 0 && value !== "") next.rate = roundValue(Number(value) / qty, decimalMode);
       else if (value === "") next.rate = "";
     }
     return next;
@@ -252,9 +252,10 @@ export default function EntrySheet({ items, batches, stockMap, batchTxnMap, even
       return;
     }
 
-    const validRows = rows.filter(r => r.itemId && r.qty);
+    const validRows = rows.filter(r => r.itemId && r.qty !== "" && Number(r.qty) !== 0);
     if (validRows.length === 0) { showToast("Add at least one item row with Qty", "error"); return; }
 
+    // Consumption needs a batch to be recorded against, but stock may go negative.
     if (isLessEvent) {
       for (const row of validRows) {
         const item = itemMap[row.itemId];
@@ -262,21 +263,8 @@ export default function EntrySheet({ items, batches, stockMap, batchTxnMap, even
           showToast(`Select a batch for "${item?.name ?? "this item"}" — consumption can't be recorded without a batch`, "error");
           return;
         }
-        const batch = localBatches.find(b => b.id === row.batchId);
-        if (!batch) {
+        if (!localBatches.find(b => b.id === row.batchId)) {
           showToast(`Batch not found for "${item?.name ?? "this item"}" — please reselect`, "error");
-          return;
-        }
-        let available = getClosingQty(batch);
-        if (editId) {
-          const oldEntry = entries.find(en => en.id === editId);
-          const oldRow = oldEntry?.rows?.find(r => r.batchId === row.batchId);
-          if (oldRow && eventMap[oldEntry.eventId]?.type === "Less") {
-            available += Number(oldRow.qty) || 0;
-          }
-        }
-        if (Number(row.qty) > available) {
-          showToast(`Not enough stock in batch — available: ${available}, requested: ${row.qty}`, "error");
           return;
         }
       }
@@ -538,16 +526,16 @@ export default function EntrySheet({ items, batches, stockMap, batchTxnMap, even
               if (isLessEvent && selectedBatch && row.qty) {
                 const available = getClosingQty(selectedBatch);
                 if (Number(row.qty) > available) {
-                  stockWarning = `Only ${available} ${item?.unit ?? ""} available in this batch`;
+                  stockWarning = `Stock in this batch will go negative (${available - Number(row.qty)} ${item?.unit ?? ""})`;
                 }
               }
 
               return (
                 <div key={idx} className="space-y-2">
                   {/* SINGLE LINE: Item | Available | Qty | Unit | Rate | Amount | Batch | + | − */}
-                  <div className="flex items-center gap-1.5">
+                  <div className="grid items-center gap-2 grid-cols-[minmax(0,2.4fr)_72px_minmax(72px,0.7fr)_64px_minmax(80px,0.8fr)_minmax(90px,0.9fr)_minmax(0,1.5fr)_auto]">
                     <SearchableSelect
-                      className="flex-[2.4] min-w-0"
+                      className="min-w-0"
                       options={itemOptions}
                       value={row.itemId}
                       onChange={val => handleItemChange(idx, val)}
@@ -558,30 +546,30 @@ export default function EntrySheet({ items, batches, stockMap, batchTxnMap, even
                     <input disabled type="text" value={item ? (stockMap[item.id] ?? 0) : ""}
                       placeholder="Stock"
                       title="Available stock (current)"
-                      className="w-16 px-2 py-2.5 rounded-xl border border-slate-200 text-sm text-center bg-slate-50 text-slate-500 font-semibold"/>
+                      className="w-full min-w-0 px-2 py-2.5 rounded-xl border border-slate-200 text-sm text-center bg-slate-50 text-slate-500 font-semibold"/>
 
-                    <input required type="number" min="0" step="0.001" value={row.qty}
+                    <input required type="number" step="0.001" value={row.qty}
                       onChange={e=>handleRowFieldChange(idx, "qty", e.target.value)}
                       placeholder="Qty"
-                      className="w-16 px-2 py-2.5 rounded-xl border border-slate-200 text-sm text-center focus:outline-none focus:ring-2 focus:ring-teal-400"/>
+                      className="w-full min-w-0 px-2 py-2.5 rounded-xl border border-slate-200 text-sm text-center focus:outline-none focus:ring-2 focus:ring-teal-400"/>
 
                     <input disabled type="text" value={item?.unit ?? ""}
                       placeholder="Unit"
-                      className="w-14 px-2 py-2.5 rounded-xl border border-slate-200 text-sm text-center bg-slate-50 text-slate-500"/>
+                      className="w-full min-w-0 px-2 py-2.5 rounded-xl border border-slate-200 text-sm text-center bg-slate-50 text-slate-500"/>
 
-                    <input type="number" min="0" step="0.01" value={row.rate}
+                    <input type="number" step="0.01" value={row.rate}
                       onChange={e=>handleRowFieldChange(idx, "rate", e.target.value)}
                       placeholder="Rate"
-                      className="w-20 px-2 py-2.5 rounded-xl border border-slate-200 text-sm text-center focus:outline-none focus:ring-2 focus:ring-teal-400"/>
+                      className="w-full min-w-0 px-2 py-2.5 rounded-xl border border-slate-200 text-sm text-center focus:outline-none focus:ring-2 focus:ring-teal-400"/>
 
-                    <input type="number" min="0" step="0.01" value={row.amount}
+                    <input type="number" step="0.01" value={row.amount}
                       onChange={e=>handleRowFieldChange(idx, "amount", e.target.value)}
                       placeholder="Amount"
-                      className="w-24 px-2 py-2.5 rounded-xl border border-slate-200 text-sm text-center focus:outline-none focus:ring-2 focus:ring-teal-400"/>
+                      className="w-full min-w-0 px-2 py-2.5 rounded-xl border border-slate-200 text-sm text-center focus:outline-none focus:ring-2 focus:ring-teal-400"/>
 
                     {row.itemId && header.eventId ? (
                       <SearchableSelect
-                        className="flex-[1.3] min-w-0"
+                        className="min-w-0"
                         invalid={isLessEvent && !row.batchId}
                         options={[
                           ...itemBatches.map(b => ({ value: b.id, label: b.batchNo, sub: `${getClosingQty(b)} ${item?.unit ?? ""} available` })),
@@ -592,9 +580,10 @@ export default function EntrySheet({ items, batches, stockMap, batchTxnMap, even
                         placeholder={isLessEvent ? "— Batch (required) —" : "— Batch —"}
                       />
                     ) : (
-                      <div className="flex-[1.3] min-w-0"/>
+                      <div className="min-w-0"/>
                     )}
 
+                    <div className="flex items-center gap-1.5 justify-end">
                     <button type="button" onClick={addRow}
                       className="p-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-600 transition-colors shrink-0" title="Add row">
                       <PlusCircle size={17}/>
@@ -603,14 +592,15 @@ export default function EntrySheet({ items, batches, stockMap, batchTxnMap, even
                       className="p-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-500 disabled:opacity-30 disabled:cursor-not-allowed transition-colors shrink-0" title="Remove row">
                       <MinusCircle size={17}/>
                     </button>
+                    </div>
                   </div>
 
                   {isLessEvent && row.itemId && itemBatches.length === 0 && (
-                    <span className="text-xs text-red-500 whitespace-nowrap">⚠ No batches — can't consume</span>
+                    <span className="text-xs text-red-500 whitespace-nowrap">⚠ No batches — create a batch first</span>
                   )}
 
                   {stockWarning && (
-                    <p className="text-xs text-red-500 bg-red-50 px-3 py-2 rounded-lg">⚠ {stockWarning}</p>
+                    <p className="text-xs text-amber-700 bg-amber-50 px-3 py-2 rounded-lg">⚠ {stockWarning} — allowed.</p>
                   )}
 
                   {newBatchRowIdx === idx && (
