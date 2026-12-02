@@ -3,7 +3,7 @@ import { format } from "date-fns";
 import { ClipboardList, TrendingUp, TrendingDown, Search, ChevronDown } from "lucide-react";
 import { Field, Empty, PrimaryBtn } from "../components/ui";
 import { DateRangePicker } from "../components/DateRangePicker";
-import { computeRangeBatchLedger } from "../firebase/stock";
+import { computeRangeBatchLedger, round2 } from "../firebase/stock";
 
 // Lightweight multi-select with checkboxes + search, built inline so it
 // doesn't depend on SearchableSelect's single-value API.
@@ -120,15 +120,15 @@ export default function StockReport({ items, batches, entries, events, ledger, s
           console.error("Stock report compute error:", e);
           result = { openingAtStart: Number(batch.quantity) || 0, rows: [], closingAtEnd: Number(batch.quantity) || 0 };
         }
-        itemOpening += result.openingAtStart;
-        itemClosing += result.closingAtEnd;
+        itemOpening = round2(itemOpening + result.openingAtStart);
+        itemClosing = round2(itemClosing + result.closingAtEnd);
         result.rows.forEach((row) => {
           allRows.push({ ...row, batch, itemId: id });
         });
       });
 
-      totalOpening += itemOpening;
-      totalClosing += itemClosing;
+      totalOpening = round2(totalOpening + itemOpening);
+      totalClosing = round2(totalClosing + itemClosing);
       itemBreakdown.push({ itemId: id, opening: itemOpening, closing: itemClosing, batches: itemBatches });
     });
 
@@ -168,7 +168,7 @@ export default function StockReport({ items, batches, entries, events, ledger, s
   const isSingleItem = report?.itemIds.length === 1;
   const singleItem = isSingleItem ? itemMap[report.itemIds[0]] : null;
   const currentStockTotal = report
-    ? report.itemIds.reduce((sum, id) => sum + (Number(stockMap?.[id]) || 0), 0)
+    ? round2(report.itemIds.reduce((sum, id) => sum + (Number(stockMap?.[id]) || 0), 0))
     : 0;
 
   const rangeLabel = range?.from && range?.to
@@ -236,7 +236,7 @@ export default function StockReport({ items, batches, entries, events, ledger, s
                       )}
                     </td>
                     <td className={`px-5 py-3 font-semibold ${isAdd ? "text-emerald-600" : "text-red-500"}`}>
-                      {isAdd ? "+" : "−"}{r.qty}
+                      {isAdd ? "+" : "−"}{round2(r.qty)}
                     </td>
                     <td className="px-5 py-3 text-slate-600">{r.rate != null ? `₹${r.rate}` : "—"}</td>
                     <td className="px-5 py-3 font-semibold text-slate-800">{r.amount != null ? `₹${r.amount}` : "—"}</td>
@@ -349,7 +349,7 @@ export default function StockReport({ items, batches, entries, events, ledger, s
                 <tbody>
                   {report.itemBreakdown.map(ib => {
                     const it = itemMap[ib.itemId];
-                    const change = ib.closing - ib.opening;
+                    const change = round2(ib.closing - ib.opening);
                     return (
                       <tr key={ib.itemId} className="border-b border-slate-50 hover:bg-slate-50/60 transition-colors">
                         <td className="px-5 py-3 font-medium text-slate-700">{it?.name ?? "—"}</td>

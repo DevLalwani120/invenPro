@@ -76,7 +76,7 @@ export const addEntriesBatch = async (entries) => {
  * Live listener — fires immediately with current data, then again on
  * every change from any device/tab. Free, no extra cost or quota.
  */
-export const listenEntries = (callback) => {
+export const listenEntries = (callback, onError) => {
   const q = query(collection(db, COL), orderBy("createdAt", "desc"));
   return onSnapshot(q, (snap) => {
     const data = snap.docs.map(d => ({
@@ -84,5 +84,5 @@ export const listenEntries = (callback) => {
       date: d.data().date?.toDate?.() ?? null,
     }));
     callback(data);
-  });
+  }, (err) => { console.error("Firestore listener error:", err); if (onError) onError(err); });
 };

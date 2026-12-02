@@ -7,7 +7,14 @@ import { computeStockMap, buildBatchTransactionMap, computeClosingQty } from "..
 
 const EXPIRY_WARN_DAYS = 15;
 
-export function useInventory(events) {
+/**
+ * @param events  events list (Add/Less types)
+ * @param enabled true only once a user is signed in AND allowed in. Listeners start
+ *                at that moment (not at page load), so the very first login no longer
+ *                hangs on "Loading from Firebase…" because the listeners were opened
+ *                before the user was authenticated.
+ */
+export function useInventory(events, enabled = true) {
   const [items,    setItems]    = useState([]);
   const [batches,  setBatches]  = useState([]);
   const [ledger,   setLedger]   = useState([]);
@@ -15,26 +22,46 @@ export function useInventory(events) {
   const [loading,  setLoading]  = useState(true);
   const [error,    setError]    = useState(null);
 
-  // ── Live listeners — fire immediately, then on every change ───
+  // ── Live listeners — started only when enabled, restarted on login/logout ───
   useEffect(() => {
+    if (!enabled) {
+      setItems([]); setBatches([]); setLedger([]); setEntries([]);
+      setError(null);
+      setLoading(true);
+      return undefined;
+    }
+
+    setLoading(true);
+    setError(null);
+
     let loadedCount = 0;
+    let finished = false;
+    const finish = () => { if (!finished) { finished = true; setLoading(false); } };
     const markLoaded = () => {
       loadedCount++;
-      if (loadedCount >= 4) setLoading(false);
+      if (loadedCount >= 4) finish();
+    };
+    // A failed listener must never leave the app spinning forever
+    const onErr = (err) => {
+      setError(err?.message || "Could not load data from Firebase");
+      finish();
     };
 
-    const unsubItems = listenItems((data) => { setItems(data); markLoaded(); });
-    const unsubBatches = listenBatches((data) => { setBatches(data); markLoaded(); });
-    const unsubLedger = listenLedger((data) => { setLedger(data); markLoaded(); });
-    const unsubEntries = listenEntries((data) => { setEntries(data); markLoaded(); });
+    // Safety net: if nothing answers within 20s, stop the spinner and say so
+    const timer = setTimeout(() => {
+      if (!finished) { setError("Firebase is taking too long to respond. Please reload the page."); finish(); }
+    }, 20000);
+
+    const unsubItems   = listenItems((data)   => { setItems(data);   markLoaded(); }, onErr);
+    const unsubBatches = listenBatches((data) => { setBatches(data); markLoaded(); }, onErr);
+    const unsubLedger  = listenLedger((data)  => { setLedger(data);  markLoaded(); }, onErr);
+    const unsubEntries = listenEntries((data) => { setEntries(data); markLoaded(); }, onErr);
 
     return () => {
-      unsubItems();
-      unsubBatches();
-      unsubLedger();
-      unsubEntries();
+      clearTimeout(timer);
+      unsubItems(); unsubBatches(); unsubLedger(); unsubEntries();
     };
-  }, []);
+  }, [enabled]);
 
   const eventMap = useMemo(
     () => Object.fromEntries((events || []).map(e => [e.id, e])),

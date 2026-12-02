@@ -1,6 +1,6 @@
 import { useState, useMemo, useRef } from "react";
-import { format } from "date-fns";
-import { Plus, Pencil, Trash2, FileText, Calculator, PlusCircle, MinusCircle } from "lucide-react";
+import { format, addMonths, subMonths, startOfMonth, endOfMonth } from "date-fns";
+import { Plus, Pencil, Trash2, FileText, Calculator, PlusCircle, MinusCircle, ChevronLeft, ChevronRight } from "lucide-react";
 import { Toast, useToast, ConfirmModal, Modal, Field, inputCls, PrimaryBtn, SaveBtn, Empty } from "../components/ui";
 import SearchableSelect from "../components/SearchableSelect";
 import { addBatch as addBatchFn } from "../firebase/batches";
@@ -30,6 +30,8 @@ export default function EntrySheet({ items, batches, stockMap, batchTxnMap, even
   const [lastEdited,  setLastEdited]  = useState({});
   const [toast,       showToast]      = useToast();
   const [saving,      setSaving]      = useState(false);
+  // Month filter: "yyyy-MM" (default = current month) or "all"
+  const [month,       setMonth]       = useState(format(new Date(), "yyyy-MM"));
 
   const [localBatches, setLocalBatches] = useState(batches);
   const [prevBatches,  setPrevBatches]  = useState(batches);
@@ -302,7 +304,19 @@ export default function EntrySheet({ items, batches, stockMap, batchTxnMap, even
     }
   };
 
-  const sortedEntries = useMemo(() => [...entries].sort((a, b) => (b.date || 0) - (a.date || 0)), [entries]);
+  const sortedEntries = useMemo(() => {
+    let list = [...entries];
+    if (month !== "all") {
+      const base  = new Date(`${month}-01T00:00:00`);
+      const start = startOfMonth(base), end = endOfMonth(base);
+      list = list.filter(e => e.date && e.date >= start && e.date <= end);
+    }
+    return list.sort((a, b) => (b.date || 0) - (a.date || 0));
+  }, [entries, month]);
+
+  const monthDate  = month === "all" ? new Date() : new Date(`${month}-01T00:00:00`);
+  const stepMonth  = (dir) => setMonth(format(dir > 0 ? addMonths(monthDate, 1) : subMonths(monthDate, 1), "yyyy-MM"));
+  const isThisMonth = month === format(new Date(), "yyyy-MM");
   const batchMapForDisplay = Object.fromEntries(localBatches.map(b => [b.id, b]));
 
   return (
@@ -314,14 +328,36 @@ export default function EntrySheet({ items, batches, stockMap, batchTxnMap, even
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-800" style={{fontFamily:"'Syne',sans-serif"}}>Entry Sheet</h1>
-          <p className="text-slate-500 text-sm mt-0.5">{entries.length} entries recorded</p>
+          <p className="text-slate-500 text-sm mt-0.5">
+            {sortedEntries.length} entr{sortedEntries.length === 1 ? "y" : "ies"} in {month === "all" ? "all months" : format(monthDate, "MMMM yyyy")}
+            {month !== "all" && entries.length !== sortedEntries.length && <span className="text-slate-400"> · {entries.length} total</span>}
+          </p>
         </div>
-        <PrimaryBtn onClick={openAdd}><Plus size={15}/>New Entry</PrimaryBtn>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <button type="button" onClick={() => stepMonth(-1)} disabled={month === "all"} title="Previous month"
+              className="px-2.5 py-2.5 text-slate-500 hover:bg-slate-50 disabled:opacity-30"><ChevronLeft size={16}/></button>
+            <input type="month" value={month === "all" ? "" : month}
+              onChange={e => e.target.value && setMonth(e.target.value)}
+              className="px-2 py-2 text-sm font-medium text-slate-700 outline-none bg-transparent"/>
+            <button type="button" onClick={() => stepMonth(1)} disabled={month === "all"} title="Next month"
+              className="px-2.5 py-2.5 text-slate-500 hover:bg-slate-50 disabled:opacity-30"><ChevronRight size={16}/></button>
+          </div>
+          {!isThisMonth && month !== "all" && (
+            <button type="button" onClick={() => setMonth(format(new Date(), "yyyy-MM"))}
+              className="px-3 py-2.5 text-xs font-semibold text-teal-700 bg-teal-50 rounded-xl hover:bg-teal-100">This month</button>
+          )}
+          <button type="button" onClick={() => setMonth(month === "all" ? format(new Date(), "yyyy-MM") : "all")}
+            className={`px-3 py-2.5 text-xs font-semibold rounded-xl border ${month === "all" ? "bg-teal-600 text-white border-teal-600" : "text-slate-600 bg-white border-slate-200 hover:bg-slate-50"}`}>All</button>
+          <PrimaryBtn onClick={openAdd}><Plus size={15}/>New Entry</PrimaryBtn>
+        </div>
       </div>
 
       <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
         {sortedEntries.length === 0
-          ? <Empty icon={FileText} title="No entries yet" sub="Add your first entry using the button above"/>
+          ? <Empty icon={FileText}
+              title={entries.length === 0 ? "No entries yet" : `No entries in ${month === "all" ? "any month" : format(monthDate, "MMMM yyyy")}`}
+              sub={entries.length === 0 ? "Add your first entry using the button above" : "Use the arrows or month picker to view another month, or choose All"}/>
           : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">

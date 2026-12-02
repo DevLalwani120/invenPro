@@ -48,9 +48,9 @@ export const getBatch = async (id) => {
  * Live listener — fires immediately, then on every change. Free, no quota cost
  * beyond normal Firestore reads.
  */
-export const listenBatches = (callback) => {
+export const listenBatches = (callback, onError) => {
   const q = query(collection(db, COL), orderBy("createdAt", "desc"));
   return onSnapshot(q, (snap) => {
     callback(snap.docs.map(mapDoc));
-  });
+  }, (err) => { console.error("Firestore listener error:", err); if (onError) onError(err); });
 };

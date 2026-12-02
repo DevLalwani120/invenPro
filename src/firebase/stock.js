@@ -14,6 +14,9 @@
  * Add  -> +qty
  * Less -> -qty
  */
+/** Round to 2 decimals and kill float noise (1.6789999999 -> 1.68). */
+export const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+
 export function rowDelta(qty, eventType) {
   const q = Number(qty) || 0;
   return eventType === "Less" ? -q : q;
@@ -62,7 +65,7 @@ export function computeClosingQty(batch, batchTxnMap) {
   const opening = Number(batch.quantity) || 0;
   const txns = (batchTxnMap && batchTxnMap[batch.id]) || [];
   const totalDelta = txns.reduce((sum, t) => sum + (t.delta || 0), 0);
-  return opening + totalDelta;
+  return round2(opening + totalDelta);
 }
 
 export function computeAllClosingQtys(batches, batchTxnMap) {
@@ -80,6 +83,7 @@ export function computeStockMap(items, batches, batchTxnMap) {
   (batches || []).forEach((b) => {
     stockMap[b.itemId] = (stockMap[b.itemId] || 0) + (closingMap[b.id] || 0);
   });
+  Object.keys(stockMap).forEach((k) => { stockMap[k] = round2(stockMap[k]); });
   return stockMap;
 }
 
@@ -95,7 +99,7 @@ export function computeFullBatchLedger(batch, batchTxnMap) {
   const rows = [];
   txns.forEach((t) => {
     const openingQty = running;
-    const closingQty = running + (t.delta || 0);
+    const closingQty = round2(running + (t.delta || 0));
     rows.push({
       date: t.entry.date,
       eventId: t.entry.eventId,
@@ -145,7 +149,7 @@ export function computeRangeBatchLedger(batch, batchTxnMap, range) {
     const afterEnd    = to   ? d > to.getTime()   : false;
 
     if (beforeStart) {
-      openingAtStart += (t.delta || 0);
+      openingAtStart = round2(openingAtStart + (t.delta || 0));
     } else if (!afterEnd) {
       inRangeTxns.push(t);
     }
@@ -155,7 +159,7 @@ export function computeRangeBatchLedger(batch, batchTxnMap, range) {
   let running = openingAtStart;
   const rows = inRangeTxns.map((t) => {
     const openingQty = running;
-    const closingQty = running + (t.delta || 0);
+    const closingQty = round2(running + (t.delta || 0));
     running = closingQty;
     return {
       date: t.entry.date,

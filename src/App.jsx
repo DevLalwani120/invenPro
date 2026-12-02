@@ -134,6 +134,13 @@ export default function App() {
     addUser,
   } = useAdmin(user?.uid, isAdmin);
 
+  // Only open the live Firestore listeners once the user is signed in AND allowed in.
+  // (Starting them at page load = before login = first-login "Loading from Firebase…" hang.)
+  const inventoryEnabled = !!user && (
+    isSuperAdmin ||
+    (!!profile && profile.status !== "pending" && profile.status !== "rejected" && profile.active !== false)
+  );
+
   // Live, real-time inventory data — no manual refresh needed anywhere
   const {
     items, batches, ledger, entries, stockMap, batchTxnMap,
@@ -142,7 +149,7 @@ export default function App() {
     addItem, updateItem, deleteItem,
     addBatch, updateBatch, deleteBatch,
     addLedger, updateLedger, deleteLedger,
-  } = useInventory(events);
+  } = useInventory(events, inventoryEnabled);
 
   const { addEntry, addEntriesBatch, updateEntry, deleteEntry } = useEntries();
 

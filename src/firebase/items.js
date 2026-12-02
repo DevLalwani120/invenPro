@@ -29,9 +29,9 @@ export const deleteItem = async (id) => {
  * Live listener — fires immediately, then on every change. Free, no quota cost
  * beyond normal Firestore reads.
  */
-export const listenItems = (callback) => {
+export const listenItems = (callback, onError) => {
   const q = query(collection(db, COL), orderBy("createdAt", "desc"));
   return onSnapshot(q, (snap) => {
     callback(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-  });
+  }, (err) => { console.error("Firestore listener error:", err); if (onError) onError(err); });
 };

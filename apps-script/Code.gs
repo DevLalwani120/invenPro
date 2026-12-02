@@ -5,7 +5,7 @@
  * Script Properties required (Project Settings → Script properties):
  *   FIREBASE_SERVICE_ACCOUNT : full service-account JSON (one line or pasted as is)
  *   ALERT_EMAILS             : Owner:a@gmail.com,Manager:b@gmail.com
- *   CRON_SECRET              : any long random string (cron-job.org must send it)
+ *   CRON_SECRET              : long random string, LETTERS+NUMBERS ONLY (no + & # %), sent as ?key=...
  * Optional:
  *   EXPIRY_WARN_DAYS         : default 15
  *   STORE_NAME               : default "Langar Store"
@@ -14,34 +14,113 @@
 var TZ = "Asia/Kolkata";
 
 // ───────────────────────── Web endpoint (cron-job.org) ─────────────────────────
+// NOTE: Apps Script web apps ALWAYS answer "302 Found" (a redirect to
+// script.googleusercontent.com/macros/echo). The script has already run by then,
+// so a 302 in cron-job.org is NORMAL. Do NOT click "Update job URL".
+// To see the real result, open the same URL in a browser (it shows the text), e.g.
+//   https://script.google.com/macros/s/XXXX/exec?key=YOUR_SECRET            (normal run)
+//   ...exec?key=YOUR_SECRET&force=1                                         (ignore "already sent today")
+//   ...exec?key=YOUR_SECRET&debug=1                                         (diagnostics, sends nothing)
 function doGet(e) {
   var p = PropertiesService.getScriptProperties();
   var secret = p.getProperty("CRON_SECRET");
   if (!secret || !e || !e.parameter || e.parameter.key !== secret) {
-    return ContentService.createTextOutput("Unauthorized");
+    return ContentService.createTextOutput("Unauthorized (key does not match CRON_SECRET script property)");
   }
+  if (e.parameter.debug === "1") {
+    return ContentService.createTextOutput(diagnose_());
+  }
+  return ContentService.createTextOutput(runDaily_(e.parameter.force === "1"));
+}
+
+// Shared by the web endpoint AND the built-in 9 AM trigger. Always returns a text result.
+function runDaily_(force) {
+  var p = PropertiesService.getScriptProperties();
   // Lock so double hits (cron retries) can't send duplicate mails
   var lock = LockService.getScriptLock();
-  if (!lock.tryLock(30000)) return ContentService.createTextOutput("Busy");
+  if (!lock.tryLock(30000)) return record_("Busy (another run in progress)");
   try {
-    var force = e.parameter.force === "1";
     var today = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd");
     if (!force && p.getProperty("LAST_SENT") === today) {
-      return ContentService.createTextOutput("Already sent today");
+      return record_("Already sent today (" + today + "). Use &force=1 to resend.");
     }
     var result = runAlert_();
     if (result.sent) p.setProperty("LAST_SENT", today);
-    return ContentService.createTextOutput(result.message);
+    return record_(result.message);
   } catch (err) {
     console.error(err);
-    return ContentService.createTextOutput("ERROR: " + err.message);
+    var msg = "ERROR: " + err.message;
+    notifyError_(msg);
+    return record_(msg);
   } finally {
     lock.releaseLock();
   }
 }
 
-// Run this manually from the editor to test (sends mail if alerts exist)
-function testRun() { Logger.log(runAlert_().message); }
+// Remember the outcome of every run (visible in debug=1 / diagnose())
+function record_(msg) {
+  try {
+    PropertiesService.getScriptProperties().setProperty("LAST_RUN",
+      Utilities.formatDate(new Date(), TZ, "dd MMM yyyy HH:mm:ss") + " IST — " + msg);
+  } catch (e) {}
+  return msg;
+}
+
+// If the job fails (bad key, Firestore permission, etc.) tell the first recipient so it is never silent
+function notifyError_(msg) {
+  try {
+    var r = parseRecipients_()[0];
+    MailApp.sendEmail({ to: r.email, subject: "❌ InvenPro daily alert FAILED", body: msg });
+  } catch (e) {}
+}
+
+// ───────────────────────── Run from the editor ─────────────────────────
+// Sends the mail now (ignores "already sent today"). Check View → Logs for the result.
+function testRun() { Logger.log(runDaily_(true)); }
+
+// Sends NOTHING — prints exactly why you would / wouldn't get a mail. Run this first.
+function diagnose() { Logger.log(diagnose_()); }
+
+function diagnose_() {
+  var out = [];
+  var p = PropertiesService.getScriptProperties();
+  out.push("Last run      : " + (p.getProperty("LAST_RUN") || "never"));
+  out.push("Last mail sent: " + (p.getProperty("LAST_SENT") || "never"));
+  try {
+    var rec = parseRecipients_();
+    out.push("Recipients    : " + rec.map(function (r) { return r.email; }).join(", "));
+  } catch (err) { out.push("Recipients    : PROBLEM → " + err.message); }
+  try { out.push("Mail quota left: " + MailApp.getRemainingDailyQuota()); } catch (err) {}
+  try {
+    var sa = serviceAccount_();
+    out.push("Service account: " + sa.client_email + " (project " + sa.project_id + ")");
+    var d = fetchData_();
+    out.push("Firestore OK   : items=" + Object.keys(d.itemMap).length +
+             ", batches=" + Object.keys(d.closing).length +
+             ", suppliers=" + Object.keys(d.ledgerMap).length);
+    out.push("ALERTS → expired=" + d.expired.length + ", expiring(" + prop_("EXPIRY_WARN_DAYS", "15") + "d)=" +
+             d.expiring.length + ", low stock=" + d.low.length);
+    if (d.expired.length + d.expiring.length + d.low.length === 0) {
+      out.push("⇒ No alerts exist, so NO mail is sent by design.");
+      out.push("   (items marked 'alert exempt' in Admin Panel and batches with 0 closing qty are skipped)");
+    } else {
+      out.push("⇒ Alerts exist, a mail WOULD be sent. If it does not arrive, check Spam / quota above.");
+    }
+  } catch (err) { out.push("Firestore/Auth PROBLEM → " + err.message); }
+  return out.join("\n");
+}
+
+// ───────────────────────── Optional: built-in 9 AM trigger (no cron-job.org needed) ─────────────────────────
+// Run installDailyTrigger() ONCE from the editor. Then you can pause the cron-job.org job.
+function dailyJob() { runDaily_(false); }
+
+function installDailyTrigger() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === "dailyJob") ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger("dailyJob").timeBased().everyDays(1).atHour(9).nearMinute(0).inTimezone(TZ).create();
+  Logger.log("Daily trigger installed: ~9:00 AM IST every day.");
+}
 
 // ───────────────────────── Main ─────────────────────────
 function runAlert_() {
